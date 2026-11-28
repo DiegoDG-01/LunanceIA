@@ -45,6 +45,31 @@ class _Action:
     url: str
 
 
+# Paleta y tipografía del frontend (`src/index.css` y `tailwind.config.ts` de Lunance - FrontEnd).
+# Los clientes de correo no leen variables CSS ni Tailwind: los valores van copiados aquí.
+_PRIMARY = "#169c67"
+_BG = "#FAF9F6"
+_SURFACE = "#FFFFFF"
+_TEXT = "#2B3A34"
+_MUTED = "#8C9A94"
+_BORDER = "#E5E7EB"
+_FONT_HEADING = "Outfit,'DM Sans',Helvetica,Arial,sans-serif"
+_FONT_BODY = "'DM Sans',Helvetica,Arial,sans-serif"
+
+# Modo oscuro del front (Deep Charcoal). Solo lo aplican los clientes que soportan
+# `prefers-color-scheme` (Apple Mail, iOS, Outlook.com…); el resto muestra el claro.
+_DARK_CSS = (
+    "@media (prefers-color-scheme:dark){"
+    ".lu-bg{background:#09090b!important}"
+    ".lu-card{background:#121215!important;border-color:#27272a!important}"
+    ".lu-tx{color:#f4f4f5!important}"
+    ".lu-mu{color:#a1a1aa!important}"
+    ".lu-box{background:#09090b!important;border-color:#27272a!important}"
+    ".lu-sep{border-top-color:#27272a!important}"
+    "}"
+)
+
+
 def _render_html(
     *,
     title: str,
@@ -53,42 +78,72 @@ def _render_html(
     action: _Action | None = None,
     notice: str | None = None,
 ) -> str:
-    """HTML sencillo con estilos en línea (los clientes de correo ignoran las hojas de estilo).
-    Todo el texto dinámico se escapa."""
+    """HTML con la identidad visual del front y estilos en línea (los clientes de correo
+    ignoran las hojas de estilo; la única hoja es la del modo oscuro). Maquetado con tablas,
+    que es lo que renderizan todos los clientes. Todo el texto dinámico se escapa."""
     body = "".join(
-        f'<p style="margin:0 0 16px;line-height:1.5">{escape(text)}</p>'
+        f'<p class="lu-tx" style="margin:0 0 16px;font-size:15px;line-height:1.6;'
+        f'color:{_TEXT}">{escape(text)}</p>'
         for text in paragraphs
     )
     button = ""
     if action:
         url = escape(action.url, quote=True)
         button = (
-            '<p style="margin:24px 0">'
-            f'<a href="{url}" style="background:#4f46e5;color:#ffffff;padding:12px 20px;'
-            'border-radius:6px;text-decoration:none;display:inline-block;font-weight:600">'
-            f"{escape(action.label)}</a></p>"
-            '<p style="margin:0 0 16px;font-size:13px;color:#555;line-height:1.5">'
-            "Si el botón no funciona, copia este enlace en tu navegador:<br>"
-            f'<a href="{url}" style="color:#4f46e5;word-break:break-all">{url}</a></p>'
+            '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" '
+            'style="margin:28px 0 20px"><tr><td>'
+            f'<a href="{url}" style="display:block;background:{_PRIMARY};color:#ffffff;'
+            f"font-family:{_FONT_HEADING};font-size:14px;font-weight:700;text-align:center;"
+            'text-decoration:none;padding:14px 20px;border-radius:14px">'
+            f"{escape(action.label)}</a></td></tr></table>"
+            '<p class="lu-mu" style="margin:0 0 6px;font-size:12px;line-height:1.5;'
+            f'color:{_MUTED}">Si el botón no funciona, copia este enlace en tu navegador:</p>'
+            f'<p class="lu-box" style="margin:0;padding:10px 12px;background:{_BG};'
+            f"border:1px solid {_BORDER};border-radius:10px;font-size:12px;line-height:1.5;"
+            f'word-break:break-all"><a href="{url}" style="color:{_PRIMARY};'
+            f'text-decoration:none">{url}</a></p>'
         )
     footer = (
-        f'<p style="margin:24px 0 0;font-size:13px;color:#555;line-height:1.5">'
-        f"{escape(notice)}</p>"
+        f'<p class="lu-mu lu-sep" style="margin:24px 0 0;padding-top:20px;'
+        f"border-top:1px solid {_BORDER};font-size:13px;line-height:1.6;"
+        f'color:{_MUTED}">{escape(notice)}</p>'
         if notice
         else ""
     )
     return (
         '<!doctype html><html lang="es"><head><meta charset="utf-8">'
-        f"<title>{escape(title)}</title></head>"
-        '<body style="margin:0;padding:24px;background:#f5f5f7;font-family:Arial,sans-serif;'
-        'color:#1d1d1f">'
-        '<div style="max-width:520px;margin:0 auto;background:#ffffff;border-radius:8px;'
-        'padding:32px">'
-        f'<h1 style="margin:0 0 24px;font-size:20px">{escape(title)}</h1>'
-        f'<p style="margin:0 0 16px;line-height:1.5">{escape(greeting)}</p>'
+        '<meta name="viewport" content="width=device-width,initial-scale=1">'
+        '<meta name="color-scheme" content="light dark">'
+        '<meta name="supported-color-schemes" content="light dark">'
+        f"<title>{escape(title)}</title>"
+        '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?'
+        'family=DM+Sans:wght@400;500;700&amp;family=Outfit:wght@600;700&amp;display=swap">'
+        f"<style>{_DARK_CSS}</style></head>"
+        f'<body class="lu-bg" style="margin:0;padding:0;background:{_BG};'
+        f'font-family:{_FONT_BODY}">'
+        '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" '
+        f'class="lu-bg" style="background:{_BG}"><tr>'
+        '<td align="center" style="padding:32px 16px">'
+        '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" '
+        'style="max-width:480px">'
+        # Marca
+        f'<tr><td align="center" class="lu-tx" style="padding:0 0 20px;font-family:'
+        f"{_FONT_HEADING};font-size:24px;font-weight:700;letter-spacing:-0.5px;"
+        f'color:{_TEXT}"><span style="color:{_PRIMARY}">●</span>&nbsp;{APP_NAME}</td></tr>'
+        # Tarjeta
+        f'<tr><td class="lu-card" style="background:{_SURFACE};border:1px solid {_BORDER};'
+        'border-radius:24px;padding:32px">'
+        f'<h1 class="lu-tx" style="margin:0 0 20px;font-family:{_FONT_HEADING};'
+        f"font-size:24px;line-height:1.25;font-weight:700;letter-spacing:-0.5px;"
+        f'color:{_TEXT}">{escape(title)}</h1>'
+        f'<p class="lu-tx" style="margin:0 0 16px;font-size:15px;line-height:1.6;'
+        f'color:{_TEXT}">{escape(greeting)}</p>'
         f"{body}{button}{footer}"
-        f'<p style="margin:32px 0 0;font-size:12px;color:#888">{APP_NAME}</p>'
-        "</div></body></html>"
+        "</td></tr>"
+        # Pie
+        f'<tr><td align="center" class="lu-mu" style="padding:20px 0 0;font-size:12px;'
+        f'color:{_MUTED}">{APP_NAME} IA</td></tr>'
+        "</table></td></tr></table></body></html>"
     )
 
 
