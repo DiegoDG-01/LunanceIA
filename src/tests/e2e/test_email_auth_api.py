@@ -272,9 +272,7 @@ class TestPasswordRecovery:
         assert (await _login(client, email, NEW_PASSWORD)).status_code == 200
         assert last_email_to(client.outbox, email).tag == "password-changed"
         async with sessionmaker() as db:
-            actions = (
-                await db.execute(select(AuthEventModel.action))
-            ).scalars().all()
+            actions = (await db.execute(select(AuthEventModel.action))).scalars().all()
         assert {"password.reset_requested", "password.reset"} <= set(actions)
 
     async def test_reset_token_cannot_be_reused(self, client):
@@ -404,7 +402,9 @@ class TestFailClosedAndMailboxLimits:
         assert response.status_code == 503
         assert response.headers["Retry-After"]
 
-    async def test_forgot_mailbox_limit_stays_silent(self, client, rate_limits_on):
+    async def test_forgot_mailbox_limit_stays_silent(
+        self, client, rate_limits_on, caplog
+    ):
         email = await signup(client, client.outbox)
         client.outbox.clear()
 
@@ -415,6 +415,14 @@ class TestFailClosedAndMailboxLimits:
 
         assert [r.status_code for r in responses] == [204] * 4
         assert len(client.outbox.sent_to(email)) == 3
+        # El servidor deja constancia del recorte, sin el correo.
+        skipped = [
+            record
+            for record in caplog.records
+            if "mailbox rate limit reached" in record.getMessage()
+        ]
+        assert len(skipped) == 1  # solo la 4.ª petición pasó del límite
+        assert email not in skipped[0].getMessage()
 
     async def test_signup_mailbox_limit_is_429(self, client, rate_limits_on):
         email = unique_email()

@@ -1,3 +1,4 @@
+import logging
 from dataclasses import replace
 from typing import cast
 from uuid import UUID
@@ -130,6 +131,8 @@ from presentation.schemas.responses.auth import (
 )
 from shared.utils.emails import email_digest
 from shared.utils.time import utc_now
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -298,6 +301,14 @@ async def forgot_password(
     except HTTPException as exc:
         if exc.status_code != status.HTTP_429_TOO_MANY_REQUESTS:
             raise
+        # Sin el correo en el log: el cliente no debe poder deducir nada, y el servidor sí
+        # debe poder ver por qué no salió el mensaje.
+        logger.warning(
+            "Password reset email skipped: mailbox rate limit reached",
+            extra={
+                "retry_after": exc.headers.get("Retry-After") if exc.headers else None
+            },
+        )
         return Response(status_code=status.HTTP_204_NO_CONTENT)
     await handler.handle(RequestPasswordResetCommand(email=body.email, context=context))
     return Response(status_code=status.HTTP_204_NO_CONTENT)
