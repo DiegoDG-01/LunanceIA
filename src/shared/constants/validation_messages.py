@@ -162,6 +162,7 @@ HTTP_CODES_ERRORS = {
         "NOT_FOUND_INSTRUMENT": "Valor no encontrado",
         "NOT_FOUND_SECURITY_TRADE": "Operación no encontrada",
         "NOT_FOUND_SECURITY_HOLDING": "Tenencia no encontrada",
+        "NOT_FOUND_MARKET_BRIEF": "Brief de mercado no encontrado",
         "INSUFFICIENT_SHARES": "No hay suficientes títulos para esta operación",
         "SECURITY_ACCOUNT_TYPE_NOT_ALLOWED": "Este tipo de cuenta no admite acciones",
         "SECURITY_CURRENCY_MISMATCH": "La moneda de la cuenta no es la del valor",
@@ -329,6 +330,12 @@ ERROR_DETAIL_MESSAGES = {
         "INVALID_TYPE": "Tipo de valor invalido",
         "BUSINESS_RULE_VIOLATION": "La operación no pudo completarse debido a una restricción",
         "COMMAND_VALIDATION_ERROR": "Error de validación en el comando",
+        "BRIEF_FIELD_REQUIRED": "Campo obligatorio del brief",
+        "BRIEF_DATE_INVALID": "Debe tener formato YYYY-MM-DD",
+        "BRIEF_DATETIME_INVALID": "Debe ser una fecha y hora ISO 8601",
+        "BRIEF_ID_MISMATCH": "El id del cuerpo debe ser igual al de la URL",
+        "BRIEF_ID_RESERVED": "Ese id está reservado",
+        "BRIEF_TOO_LARGE": "El brief excede el tamaño máximo permitido",
     },
     "en": {
         "EMAIL_REQUIRED": "Email is required",
@@ -346,6 +353,12 @@ ERROR_DETAIL_MESSAGES = {
         "INVALID_TYPE": "Invalid typo of value",
         "BUSINESS_RULE_VIOLATION": "The operation could not be completed due to a restriction",
         "COMMAND_VALIDATION_ERROR": "Command validation error",
+        "BRIEF_FIELD_REQUIRED": "Required brief field",
+        "BRIEF_DATE_INVALID": "Must have the format YYYY-MM-DD",
+        "BRIEF_DATETIME_INVALID": "Must be an ISO 8601 date and time",
+        "BRIEF_ID_MISMATCH": "The body id must match the URL id",
+        "BRIEF_ID_RESERVED": "That id is reserved",
+        "BRIEF_TOO_LARGE": "The brief exceeds the maximum allowed size",
     },
 }
 

@@ -98,3 +98,37 @@ class TestUpdateAccountCardSettings:
         await server.update_account(CTX, account_uuid=ACCOUNT, name="Nómina")
         [(_, _, kwargs)] = calls
         assert kwargs["json"] == {"name": "Nómina"}
+
+
+BRIEF = "N8N-BRIEF-STOCK-20261128-2224"
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+class TestBriefTools:
+    async def test_latest(self, calls):
+        await server.get_latest_brief(CTX)
+        assert [(m, p) for m, p, _ in calls] == [("GET", "/briefs/latest/")]
+
+    async def test_get_and_delete_use_the_brief_path(self, calls):
+        await server.get_brief(CTX, brief_id=BRIEF)
+        await server.delete_brief(CTX, brief_id=BRIEF)
+        assert [(m, p) for m, p, _ in calls] == [
+            ("GET", f"/briefs/{BRIEF}/"),
+            ("DELETE", f"/briefs/{BRIEF}/"),
+        ]
+
+    async def test_list_sends_only_the_filters_given(self, calls):
+        await server.list_briefs(CTX, from_date="2026-11-01", limit=3)
+        [(method, path, kwargs)] = calls
+        assert (method, path) == ("GET", "/briefs/")
+        assert kwargs["params"] == {"from_date": "2026-11-01", "limit": 3, "offset": 0}
+
+    @pytest.mark.parametrize("bad_id", ["", "..", "a/b", "../account", "con espacios"])
+    @pytest.mark.parametrize("tool", [server.get_brief, server.delete_brief])
+    async def test_invalid_brief_id_does_not_call_the_api(self, calls, tool, bad_id):
+        result = await tool(CTX, bad_id)
+        assert "brief_id" in result and calls == []
+
+    async def test_delete_asks_the_agent_to_confirm(self):
+        assert "confirmación explícita" in (server.delete_brief.__doc__ or "")

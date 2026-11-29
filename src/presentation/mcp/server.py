@@ -1,3 +1,4 @@
+import re
 from uuid import UUID
 
 from mcp.server.mcpserver import Context, MCPServer
@@ -1574,6 +1575,76 @@ async def get_portfolio_history(
         get_api_key(ctx),
         params=_range_params(from_date, to_date),
     )
+
+
+# ── Briefs de mercado ─────────────────────────────────────────
+
+_BRIEF_ID_PATTERN = re.compile(r"^\.*[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}$")
+
+
+def _validate_brief_id(value: str) -> str | None:
+    """Mensaje de error si el id no es válido; evita ids con '/' o '..' en la ruta."""
+    if _BRIEF_ID_PATTERN.fullmatch(value):
+        return None
+    return "El 'brief_id' no tiene un formato válido."
+
+
+@mcp.tool()
+async def get_latest_brief(ctx: Context) -> str:
+    """Devuelve el brief de mercado más reciente: el resumen de noticias que generó un
+    bot de IA sobre los valores del usuario, con su contenido completo en 'payload'.
+    Estructura del payload: 'executive_summary'; 'assets' (uno por ticker, con 'bias' y
+    'news' que traen level, impact.direction/magnitude/horizon, confirmed y sources);
+    'macro_factors' y 'upcoming_events' (con 'affected_tickers'). Para analizar, cruza
+    los tickers con las tenencias y el portafolio del usuario, y da más peso a lo que
+    tiene 'confirmed': true. Es un análisis automático de noticias, no asesoría
+    financiera."""
+    return await request_api("GET", "/briefs/latest/", get_api_key(ctx))
+
+
+@mcp.tool()
+async def list_briefs(
+    ctx: Context,
+    from_date: str | None = None,
+    to_date: str | None = None,
+    limit: int = 10,
+    offset: int = 0,
+) -> str:
+    """Lista los briefs de mercado guardados (más recientes primero) SIN su contenido:
+    solo id, fecha, hora de generación, prioridad máxima y conteos por nivel. Úsala
+    para ver qué hay o elegir cuáles leer con get_brief; para comparar días, lee solo
+    2 o 3 (cada brief completo es grande). Fechas en YYYY-MM-DD."""
+    params = {
+        k: v
+        for k, v in {
+            "from_date": from_date,
+            "to_date": to_date,
+            "limit": limit,
+            "offset": offset,
+        }.items()
+        if v is not None
+    }
+    return await request_api("GET", "/briefs/", get_api_key(ctx), params=params)
+
+
+@mcp.tool()
+async def get_brief(ctx: Context, brief_id: str) -> str:
+    """Devuelve un brief de mercado por su id (el que muestra list_briefs, p. ej.
+    N8N-BRIEF-STOCK-20261128-2224) con su contenido completo en 'payload'. Misma
+    estructura que get_latest_brief."""
+    if error := _validate_brief_id(brief_id):
+        return error
+    return await request_api("GET", f"/briefs/{brief_id}/", get_api_key(ctx))
+
+
+@mcp.tool()
+async def delete_brief(ctx: Context, brief_id: str) -> str:
+    """Elimina un brief de mercado por su id. IMPORTANTE: acción permanente — pide
+    confirmación explícita del usuario antes de ejecutar. Los briefs guardados sirven
+    para comparar días, así que no borres ninguno por iniciativa propia."""
+    if error := _validate_brief_id(brief_id):
+        return error
+    return await request_api("DELETE", f"/briefs/{brief_id}/", get_api_key(ctx))
 
 
 if __name__ == "__main__":

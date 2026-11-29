@@ -15,6 +15,7 @@ from .instrument import (
 )
 from .investment_position import InvestmentPositionModel
 from .investment_yield import InvestmentYieldModel
+from .market_brief import MarketBriefModel
 from .notifications import NotificationModel
 from .password_reset_token import PasswordResetTokenModel
 from .pending_signup import EmailVerificationTokenModel, PendingSignupModel
@@ -53,6 +54,7 @@ __all__ = [
     "InstrumentProviderSymbolModel",
     "InvestmentPositionModel",
     "InvestmentYieldModel",
+    "MarketBriefModel",
     "NotificationModel",
     "PasswordResetTokenModel",
     "PendingSignupModel",

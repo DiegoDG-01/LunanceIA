@@ -456,6 +456,16 @@ application/
 │       ├── __init__.py
 │       ├── get_saving_goals.py
 │       └── get_saving_goal_by_id.py
+├── briefs/                   # Feature: Briefs de mercado (resúmenes de un bot de IA)
+│   ├── __init__.py
+│   ├── commands/
+│   │   ├── __init__.py
+│   │   ├── upsert_market_brief.py   # Valida lo mínimo y guarda el JSON intacto
+│   │   └── delete_market_brief.py
+│   └── queries/
+│       ├── __init__.py
+│       ├── get_market_brief.py      # Por id y el más reciente
+│       └── list_market_briefs.py    # Solo metadatos, sin el contenido
 ├── incomes/                  # Feature: Ingresos recurrentes
 │   ├── __init__.py
 │   ├── commands/

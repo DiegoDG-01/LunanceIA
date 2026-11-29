@@ -395,7 +395,7 @@ Además del JWT (usuarios humanos), la API soporta **API keys** para acceso prog
 | Alcance | Acceso completo | Limitado por **scopes** |
 | Puede editar / eliminar | Sí | **Sí**, si la key tiene el scope `<recurso>:write` |
 
-Los endpoints de recursos (cuentas, transacciones, categorías, dashboard web y mobile, suscripciones, inversiones, apartados, acciones y patrimonio, bancos, ingresos, presupuestos, metas, plazos y transferencias) aceptan **ambos** métodos (autenticación dual): si llega `X-API-Key` se usa esa vía; si no, se valida el JWT. Un usuario por JWT siempre tiene acceso completo; una API key solo puede hacer lo que sus scopes permitan. En cambio, `/ai/*`, `/notifications`, `/auth/*` y `/api-keys/*` son **solo JWT**.
+Los endpoints de recursos (cuentas, transacciones, categorías, dashboard web y mobile, suscripciones, inversiones, apartados, acciones y patrimonio, bancos, ingresos, presupuestos, metas, plazos, transferencias y briefs de mercado) aceptan **ambos** métodos (autenticación dual): si llega `X-API-Key` se usa esa vía; si no, se valida el JWT. Un usuario por JWT siempre tiene acceso completo; una API key solo puede hacer lo que sus scopes permitan. En cambio, `/ai/*`, `/notifications`, `/auth/*` y `/api-keys/*` son **solo JWT**.
 
 ### Scopes disponibles
 
@@ -421,6 +421,8 @@ Los endpoints de recursos (cuentas, transacciones, categorías, dashboard web y 
 | `banks:read` | Ver el catálogo de bancos |
 | `incomes:read` | Listar / ver ingresos recurrentes y sus depósitos |
 | `incomes:write` | Crear, editar, activar/desactivar y eliminar ingresos recurrentes |
+| `briefs:read` | Listar y leer los briefs de mercado |
+| `briefs:write` | Subir (crear o reemplazar) y eliminar briefs de mercado |
 
 > El scope `:write` de cada recurso habilita **crear, editar y eliminar** en ese
 > recurso (el chequeo solo verifica la presencia del scope); una key que solo tenga
@@ -2428,6 +2430,69 @@ Borra los dos movimientos y revierte ambos saldos.
 > compra a meses completa.
 
 **Response:** `204 No Content`
+
+### 📰 Briefs de Mercado - `/api/v2/briefs/`
+
+Resúmenes de noticias de mercado que genera un bot de IA (por ejemplo, un flujo de n8n) sobre los valores del usuario. El bot los **sube** y una IA los **lee por MCP** para cruzarlos con el portafolio. La lectura requiere el scope `briefs:read`; subir y eliminar, `briefs:write`. Lo recomendable es una key de solo escritura para el bot y una de solo lectura para la IA, que así no puede borrar nada.
+
+El contenido se guarda **tal cual** (también los campos que el servidor no conoce). El servidor solo exige cuatro campos y valida su formato:
+
+| Campo | Formato |
+|-------|---------|
+| `id` | Texto, igual al de la URL (1-100 caracteres: letras, números, `.`, `_` y `-`). `latest` está reservado |
+| `date` | `YYYY-MM-DD` |
+| `generated_at` | Fecha y hora ISO 8601. Se guarda en UTC; la hora original queda en el contenido |
+| `schema_version` | Texto |
+
+Además de esos, si el JSON trae `portfolio_max_priority` y `counts`, se guardan aparte para listar sin abrir el contenido. Tamaño máximo: 1 MB.
+
+#### Subir un Brief
+```bash
+PUT /api/v2/briefs/{brief_id}/
+```
+
+El cuerpo es el JSON del brief. Es **idempotente por `id`**: si ya existe un brief con ese id lo reemplaza, así que un reintento del bot no duplica nada. No necesita `Idempotency-Key` (se acepta, pero es opcional). Límite: 20 requests/minuto.
+
+```bash
+curl -X PUT "http://localhost:8000/api/v2/briefs/N8N-BRIEF-STOCK-20261128-2224/" \
+  -H "X-API-Key: moon_..." \
+  -H "Content-Type: application/json" \
+  --data @N8N-BRIEF-STOCK-20261128-2224.json
+```
+
+**Response:** `200` con los metadatos del brief y `created` (`true` si es nuevo, `false` si reemplazó a uno). Un campo faltante o con formato inválido devuelve `400 VALIDATION_ERROR` y `details[].loc` indica cuál (`["body", "date"]`).
+
+#### Listar Briefs
+```bash
+GET /api/v2/briefs/
+```
+
+Los más recientes primero, **sin el contenido**.
+
+**Query Parameters:**
+| Parámetro | Tipo | Descripción |
+|-----------|------|-------------|
+| `from_date` | date | Desde esta fecha del brief (YYYY-MM-DD) |
+| `to_date` | date | Hasta esta fecha (YYYY-MM-DD) |
+| `limit` | int | Máximo de resultados (default: 10, max: 100) |
+| `offset` | int | Offset para paginación (default: 0) |
+
+**Response:** lista con `brief_id`, `brief_date`, `generated_at`, `schema_version`, `portfolio_max_priority`, `counts`, `created_at` y `updated_at`.
+
+#### Obtener un Brief
+```bash
+GET /api/v2/briefs/latest/        # el más reciente (por fecha y hora de generación)
+GET /api/v2/briefs/{brief_id}/    # uno en concreto
+```
+
+**Response:** los mismos metadatos más `payload` (el JSON tal cual se subió). `404` si no existe o si no hay ninguno.
+
+#### Eliminar un Brief
+```bash
+DELETE /api/v2/briefs/{brief_id}/
+```
+
+Permanente. **Response:** `204 No Content`; `404` si no existe.
 
 ### 🔔 Notificaciones - `/api/v2/notifications/`
 

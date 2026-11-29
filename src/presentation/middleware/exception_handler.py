@@ -85,6 +85,7 @@ from shared.exceptions.domain import (
     InvestmentPositionNotFoundError,
     InvestmentPositionNotMaturedError,
     LastLoginMethodError,
+    MarketBriefNotFoundError,
     NegativeAmountError,
     PasswordNotSetError,
     PositionAccountTypeNotAllowedError,
@@ -153,6 +154,7 @@ EXCEPTION_MAP: dict[type[Exception], tuple[str, int]] = {
     InstrumentNotFoundError: ("NOT_FOUND_INSTRUMENT", 404),
     SecurityTradeNotFoundError: ("NOT_FOUND_SECURITY_TRADE", 404),
     SecurityHoldingNotFoundError: ("NOT_FOUND_SECURITY_HOLDING", 404),
+    MarketBriefNotFoundError: ("NOT_FOUND_MARKET_BRIEF", 404),
     # Fallback para cualquier NotFoundError sin entrada específica
     # (presupuestos, metas de ahorro, compras a plazos, bancos, etc.)
     NotFoundError: ("NOT_FOUND", 404),

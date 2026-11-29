@@ -73,12 +73,14 @@ disponible: las operaciones de **lectura** requieren el scope `:read` del recurs
 | | `create_subscription`, `update_subscription`, `toggle_subscription`, `delete_subscription` | `subscriptions:write` |
 | **Ingresos recurrentes** | `list_incomes`, `get_income`, `get_income_deposits` | `incomes:read` |
 | | `create_income`, `update_income`, `toggle_income`, `delete_income` | `incomes:write` |
+| **Briefs de mercado** | `get_latest_brief`, `list_briefs`, `get_brief` | `briefs:read` |
+| | `delete_brief` | `briefs:write` |
 | **Compras a plazos (MSI)** | `list_installments` | `installments:read` |
 | | `create_installment`, `update_installment`, `pay_installment_charge`, `delete_installment` | `installments:write` |
 | **Transferencias** | `create_transfer`, `delete_transfer` | `transfers:write` |
 | **Bancos** | `list_banks` | `banks:read` |
 
-> Total: **73 herramientas**. Excluidos a propósito del MCP: `auth` y `api-keys` (por
+> Total: **77 herramientas**. Excluidos a propósito del MCP: `auth` y `api-keys` (por
 > seguridad), `ai` (el MCP ya es la capa de IA) y `notifications` (leerlas las borra, y
 > el agente se las quitaría a la app).
 >
@@ -88,6 +90,14 @@ disponible: las operaciones de **lectura** requieren el scope `:read` del recurs
 > modelo no sumar monedas distintas. Las transferencias solo van entre cuentas de la misma
 > moneda (`409 TRANSFER_CURRENCY_MISMATCH`). `get_portfolio` es lo único que junta todo,
 > convertido a pesos.
+>
+> Los **briefs de mercado** son resúmenes de noticias que genera un bot de IA (n8n) sobre
+> los valores del usuario. El bot los sube por la API (`PUT /briefs/{id}/`, scope
+> `briefs:write`) y el agente los lee por MCP con una key que solo tenga `briefs:read`,
+> así que no puede borrarlos. El contenido se guarda tal cual lo mandó el bot. `list_briefs`
+> devuelve solo metadatos; para analizar, `get_latest_brief` o `get_brief` traen el
+> JSON completo (unos 8 mil tokens) y el agente lo cruza con `get_portfolio` y las tenencias.
+> `delete_brief` pide confirmación explícita del usuario y es permanente.
 >
 > Un **apartado de inversión** vive dentro de una cuenta y genera rendimientos (a la
 > vista o a plazo fijo). El dinero apartado no cuenta en el saldo disponible: para

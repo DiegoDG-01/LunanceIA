@@ -46,6 +46,9 @@ from infrastructure.database.repositories.sqlalchemy_installment_charge_reposito
 from infrastructure.database.repositories.sqlalchemy_installment_purchase_repository import (
     SQLAlchemyInstallmentPurchaseRepository,
 )
+from infrastructure.database.repositories.sqlalchemy_market_brief_repository import (
+    SQLAlchemyMarketBriefRepository,
+)
 from infrastructure.database.repositories.sqlalchemy_notification_repository import (
     SQLAlchemyNotificationRepository,
 )
@@ -224,3 +227,9 @@ def get_income_deposit_repository(
     db: AsyncSession = Depends(get_db),
 ) -> SQLAlchemyIncomeDepositRepository:
     return SQLAlchemyIncomeDepositRepository(db)
+
+
+def get_market_brief_repository(
+    db: AsyncSession = Depends(get_db),
+) -> SQLAlchemyMarketBriefRepository:
+    return SQLAlchemyMarketBriefRepository(db)

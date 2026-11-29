@@ -175,3 +175,5 @@ class APIKeyScope(str, Enum):
     BANKS_READ = "banks:read"
     INCOMES_READ = "incomes:read"
     INCOMES_WRITE = "incomes:write"
+    BRIEFS_READ = "briefs:read"
+    BRIEFS_WRITE = "briefs:write"

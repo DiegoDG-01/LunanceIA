@@ -683,3 +683,13 @@ class PasswordNotSetError(BusinessRuleError):
 
     def __init__(self):
         super().__init__("La cuenta no tiene contraseña")
+
+
+class MarketBriefNotFoundError(NotFoundError):
+    """Brief de mercado no encontrado."""
+
+    def __init__(self, brief_id: str | None = None):
+        if brief_id is None:
+            super().__init__("No hay briefs de mercado guardados")
+        else:
+            super().__init__(f"Brief con ID {brief_id} no encontrado")
