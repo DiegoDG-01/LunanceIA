@@ -1,16 +1,10 @@
-from fastapi import APIRouter, Depends, status, Response, Request, Query
-from typing import Optional, cast
+from typing import cast
 
-from domain.entities.user import User
-from domain.objects.enums import APIKeyScope
-from application.dto.budget_dto import CreateBudgetDTO, UpdateBudgetDTO
+from fastapi import APIRouter, Depends, Query, Request, Response, status
+
 from application.budgets.commands.create_budget import (
     CreateBudgetCommand,
     CreateBudgetHandler,
-)
-from application.budgets.commands.update_budget import (
-    UpdateBudgetCommand,
-    UpdateBudgetHandler,
 )
 from application.budgets.commands.delete_budget import (
     DeleteBudgetCommand,
@@ -20,39 +14,51 @@ from application.budgets.commands.state_budget import (
     StateBudgetCommand,
     StateBudgetHandler,
 )
-from application.budgets.queries.get_budgets import (
-    GetBudgetsQuery,
-    GetBudgetsHandler,
+from application.budgets.commands.update_budget import (
+    UpdateBudgetCommand,
+    UpdateBudgetHandler,
 )
 from application.budgets.queries.get_budget_by_id import (
-    GetBudgetByIdQuery,
     GetBudgetByIdHandler,
+    GetBudgetByIdQuery,
 )
 from application.budgets.queries.get_budget_progress import (
-    GetBudgetProgressQuery,
     GetBudgetProgressHandler,
+    GetBudgetProgressQuery,
+)
+from application.budgets.queries.get_budgets import (
+    GetBudgetsHandler,
+    GetBudgetsQuery,
+)
+from application.dto.budget_dto import CreateBudgetDTO, UpdateBudgetDTO
+from domain.entities.users.user import User
+from domain.objects.enums import APIKeyScope
+from infrastructure.rate_limiting.limiters import (
+    enforce_rate_limit,
+    limiter_5_per_minute,
+    limiter_20_per_minute,
+    limiter_50_per_minute,
+)
+from presentation.dependencies.auth_deps import require_scope
+from presentation.dependencies.budget_deps import (
+    get_budget_by_id_handler,
+    get_budget_progress_handler,
+    get_budgets_handler,
+    get_create_budget_handler,
+    get_delete_budget_handler,
+    get_state_budget_handler,
+    get_update_budget_handler,
+)
+from presentation.dependencies.idempotency_deps import (
+    Idempotency,
+    accept_idempotency_key,
+    require_idempotency_key,
 )
 from presentation.schemas.requests.budget import (
     CreateBudgetRequest,
     UpdateBudgetRequest,
 )
-from presentation.schemas.responses.budget import BudgetResponse, BudgetProgressResponse
-from presentation.dependencies.auth_deps import require_scope
-from presentation.dependencies.budget_deps import (
-    get_create_budget_handler,
-    get_update_budget_handler,
-    get_delete_budget_handler,
-    get_state_budget_handler,
-    get_budgets_handler,
-    get_budget_by_id_handler,
-    get_budget_progress_handler,
-)
-from infrastructure.rate_limiting.limiters import (
-    enforce_rate_limit,
-    limiter_50_per_minute,
-    limiter_20_per_minute,
-    limiter_5_per_minute,
-)
+from presentation.schemas.responses.budget import BudgetProgressResponse, BudgetResponse
 
 router = APIRouter()
 
@@ -61,12 +67,12 @@ router = APIRouter()
 async def get_budgets(
     request: Request,
     active_only: bool = Query(False, description="Solo presupuestos activos"),
-    category_id: Optional[int] = Query(None, gt=0, description="Filtrar por categoría"),
+    category_id: int | None = Query(None, gt=0, description="Filtrar por categoría"),
     current_user: User = Depends(require_scope(APIKeyScope.BUDGETS_READ.value)),
     handler: GetBudgetsHandler = Depends(get_budgets_handler),
 ):
     """Obtiene todos los presupuestos del usuario autenticado."""
-    enforce_rate_limit(limiter_50_per_minute, request)
+    await enforce_rate_limit(limiter_50_per_minute, request)
     query = GetBudgetsQuery(
         user_id=cast(int, current_user.id),
         active_only=active_only,
@@ -84,7 +90,7 @@ async def get_budget(
     handler: GetBudgetByIdHandler = Depends(get_budget_by_id_handler),
 ):
     """Obtiene un presupuesto específico por su UUID."""
-    enforce_rate_limit(limiter_50_per_minute, request)
+    await enforce_rate_limit(limiter_50_per_minute, request)
     query = GetBudgetByIdQuery(
         budget_uuid=budget_uuid,
         user_id=cast(int, current_user.id),
@@ -104,7 +110,7 @@ async def get_budget_progress(
     Retorna el progreso del presupuesto para el periodo actual:
     cuánto se ha gastado, cuánto resta, si se disparó la alerta y si se superó el límite.
     """
-    enforce_rate_limit(limiter_50_per_minute, request)
+    await enforce_rate_limit(limiter_50_per_minute, request)
     query = GetBudgetProgressQuery(
         budget_uuid=budget_uuid,
         user_id=cast(int, current_user.id),
@@ -119,9 +125,10 @@ async def create_budget(
     budget_request: CreateBudgetRequest,
     current_user: User = Depends(require_scope(APIKeyScope.BUDGETS_WRITE.value)),
     handler: CreateBudgetHandler = Depends(get_create_budget_handler),
+    idempotency: Idempotency = Depends(require_idempotency_key),
 ):
     """Crea un nuevo presupuesto."""
-    enforce_rate_limit(limiter_20_per_minute, request)
+    await enforce_rate_limit(limiter_20_per_minute, request)
     dto = CreateBudgetDTO(
         user_id=cast(int, current_user.id),
         name=budget_request.name,
@@ -131,10 +138,15 @@ async def create_budget(
         category_id=budget_request.category_id,
         end_date=budget_request.end_date,
         alert_percentage=budget_request.alert_percentage,
+        currency=budget_request.currency.value,
     )
     command = CreateBudgetCommand(dto=dto)
-    result = await handler.handle(command)
-    return BudgetResponse(**result.__dict__)
+
+    async def operation():
+        result = await handler.handle(command)
+        return BudgetResponse(**result.__dict__)
+
+    return await idempotency.run(cast(int, current_user.id), operation)
 
 
 @router.patch(
@@ -148,9 +160,10 @@ async def update_budget(
     budget_request: UpdateBudgetRequest,
     current_user: User = Depends(require_scope(APIKeyScope.BUDGETS_WRITE.value)),
     handler: UpdateBudgetHandler = Depends(get_update_budget_handler),
+    idempotency: Idempotency = Depends(accept_idempotency_key),
 ):
     """Actualiza un presupuesto existente."""
-    enforce_rate_limit(limiter_20_per_minute, request)
+    await enforce_rate_limit(limiter_20_per_minute, request)
     dto = UpdateBudgetDTO(
         name=budget_request.name,
         limit_amount=budget_request.limit_amount,
@@ -159,14 +172,19 @@ async def update_budget(
         end_date=budget_request.end_date,
         alert_percentage=budget_request.alert_percentage,
         category_id=budget_request.category_id,
+        currency=budget_request.currency.value if budget_request.currency else None,
     )
     command = UpdateBudgetCommand(
         budget_uuid=budget_uuid,
         user_id=cast(int, current_user.id),
         dto=dto,
     )
-    result = await handler.handle(command)
-    return BudgetResponse(**result.__dict__)
+
+    async def operation():
+        result = await handler.handle(command)
+        return BudgetResponse(**result.__dict__)
+
+    return await idempotency.run(cast(int, current_user.id), operation)
 
 
 @router.patch("/{budget_uuid}/activate/", response_model=BudgetResponse)
@@ -175,15 +193,20 @@ async def toggle_budget_status(
     budget_uuid: str,
     current_user: User = Depends(require_scope(APIKeyScope.BUDGETS_WRITE.value)),
     handler: StateBudgetHandler = Depends(get_state_budget_handler),
+    idempotency: Idempotency = Depends(accept_idempotency_key),
 ):
     """Activa o desactiva un presupuesto."""
-    enforce_rate_limit(limiter_5_per_minute, request)
+    await enforce_rate_limit(limiter_5_per_minute, request)
     command = StateBudgetCommand(
         budget_uuid=budget_uuid,
         user_id=cast(int, current_user.id),
     )
-    result = await handler.handle(command)
-    return BudgetResponse(**result.__dict__)
+
+    async def operation():
+        result = await handler.handle(command)
+        return BudgetResponse(**result.__dict__)
+
+    return await idempotency.run(cast(int, current_user.id), operation)
 
 
 @router.delete("/{budget_uuid}/", status_code=status.HTTP_204_NO_CONTENT)
@@ -192,12 +215,17 @@ async def delete_budget(
     budget_uuid: str,
     current_user: User = Depends(require_scope(APIKeyScope.BUDGETS_WRITE.value)),
     handler: DeleteBudgetHandler = Depends(get_delete_budget_handler),
+    idempotency: Idempotency = Depends(accept_idempotency_key),
 ):
     """Elimina un presupuesto permanentemente."""
-    enforce_rate_limit(limiter_5_per_minute, request)
+    await enforce_rate_limit(limiter_5_per_minute, request)
     command = DeleteBudgetCommand(
         budget_uuid=budget_uuid,
         user_id=cast(int, current_user.id),
     )
-    await handler.handle(command)
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+    async def operation():
+        await handler.handle(command)
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+    return await idempotency.run(cast(int, current_user.id), operation)

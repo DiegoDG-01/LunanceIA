@@ -13,11 +13,13 @@ Lunance IA es una API REST completa para la gestión de finanzas personales cons
 ### 💰 Gestión Financiera Completa
 - **Seguimiento de Transacciones**: Registro detallado de ingresos y gastos
 - **Gestión de Cuentas**: Soporte para múltiples tipos de cuenta (efectivo, débito, crédito, ahorros, inversión)
-- **Inversiones**: Cálculo automático de rendimientos diarios (interés simple y compuesto) con proyecciones
+- **Apartados de Inversión**: Varios apartados dentro de una misma cuenta (como las cajitas de las apps bancarias y SOFIPOs), a la vista o a plazo fijo, cada uno con su tasa y su propio saldo; el saldo de la cuenta queda como disponible y el dinero apartado no se puede gastar hasta regresarlo
+- **Topes y tramos por monto**: Cada apartado a la vista puede tener un tope y un destino para el excedente (el saldo disponible u otro apartado). Encadenarlos reproduce las tasas por tramo de las SOFIPOs: los primeros 25,000 al 10% y el resto al 5%
+- **Inversiones**: Cálculo automático de rendimientos diarios por apartado (interés simple y compuesto), proyecciones y vencimientos automáticos (renovar, liquidar o dejar pendiente)
 - **Suscripciones**: Control de pagos recurrentes con generación automática de cargos
 - **Presupuestos Inteligentes**: Configuración de límites de gasto por categoría con alertas automáticas
 - **Metas de Ahorro**: Establecimiento y seguimiento de objetivos financieros
-- **Tareas Programadas**: Procesamiento diario automático de suscripciones y rendimientos de inversión
+- **Tareas Programadas**: Procesamiento diario automático de suscripciones, ingresos, rendimientos de inversión y vencimientos de apartados
 
 ### 🤖 Agentes IA
 - **Análisis de Imagen**: Extrae datos (monto, categoría, descripción, fecha) de imágenes de recibos/tickets (límite: 2 por día)
@@ -25,8 +27,10 @@ Lunance IA es una API REST completa para la gestión de finanzas personales cons
 - **Servidor MCP**: Expone la API como herramientas para agentes/LLM (consultar y registrar finanzas en lenguaje natural), autenticado por API Key con permisos por scope. Ver [MCP.md](docs/MCP.md)
 
 ### 🔐 Seguridad y Autenticación
-- **Autenticación propia**: Registro y login con usuario y contraseña, sin depender de proveedores externos
-- **JWT Tokens**: La API emite y valida sus propios tokens (HS256); contraseñas hasheadas con bcrypt
+- **Autenticación propia**: Registro con verificación de correo y login con correo y contraseña, sin depender de proveedores externos
+- **Google y Apple**: Login y alta en un paso con el ID token del proveedor (web, iOS y Android), vinculación automática solo con buzones que el proveedor administra y vinculación manual desde ajustes
+- **Recuperación de contraseña**: Enlaces de un solo uso por correo (Resend en producción, Mailpit en local); restablecer o cambiar la contraseña cierra las demás sesiones
+- **JWT Tokens**: La API emite y valida sus propios tokens (EdDSA/Ed25519) con una sesión por dispositivo; contraseñas hasheadas con Argon2id
 - **Refresh tokens rotativos**: Se almacenan solo como hash SHA-256 y se revocan al cerrar sesión
 - **API Keys**: Acceso programático con autenticación dual (JWT o `X-API-Key`) y permisos por scope; las keys se guardan hasheadas (SHA-256) y nunca permiten editar ni eliminar
 
@@ -43,14 +47,14 @@ Lunance IA es una API REST completa para la gestión de finanzas personales cons
 - **Performance Engine**: Rust (fincore) con PyO3 + Maturin
 - **Base de Datos**: MySQL con SQLAlchemy 2.0+ (aiomysql / pymysql)
 - **Migraciones**: Alembic 1.18+
-- **Autenticación**: JWT propio HS256 (python-jose 3.5+) + Refresh tokens hasheados
+- **Autenticación**: sesiones por dispositivo; access token JWT EdDSA/Ed25519 (PyJWT 2.13+) de 10 min y refresh token opaco rotativo (solo se guarda su SHA-256)
 - **Validación**: Pydantic 2.13+ con `pydantic-settings` 2.14+
-- **Hashing de contraseñas**: bcrypt 5.0+
-- **Rate Limiting**: fastapi-advanced-rate-limiter 2.1+ (con Redis 7.4+)
+- **Hashing de contraseñas**: Argon2id (`argon2-cffi` 25+); los hashes bcrypt heredados se re-hashean en el siguiente login
+- **Rate Limiting**: ventana fija propia sobre Redis 7 (`redis.asyncio`)
 - **IA**: pydantic-ai-slim 2.16+ con extras `[google, openai]` (Google Gemini 2.x por defecto, compatible con OpenAI/Ollama vía `AI_BASE_URL`)
 - **Procesamiento de Imágenes**: Pillow 12.3+
 - **Cabeceras de seguridad**: `secure` 1.0+
-- **Tareas programadas**: APScheduler 3.11+ (suscripciones, ingresos, rendimientos)
+- **Tareas programadas**: APScheduler 3.11+ (suscripciones, ingresos, rendimientos, vencimientos de apartados)
 - **Internacionalización**: i18n propio (es/en)
 
 ### 🦀 Motor de Cálculo Rust (Beta)
@@ -111,6 +115,8 @@ cp .env.example .env
 3. **Ejecutar con Docker Compose**
 ```bash
 docker-compose up --build -d
+# En desarrollo, con Mailpit para ver los correos (http://localhost:8025):
+docker compose --profile dev up --build -d
 ```
 
 4. **Verificar la instalación**
@@ -171,12 +177,24 @@ cp .env.example .env
 # Editar .env para desarrollo local:
 # - DB_HOST=localhost
 # - ENVIRONMENT=DEV (importante para CORS y logs de desarrollo)
-# - AUTH0_DOMAIN y AUTH0_AUDIENCE: la app exige estas variables por
-#   compatibilidad con el fallback legado, pero el flujo activo es JWT propio.
-#   Puedes rellenarlas con cualquier valor no vacío si no usas Auth0.
+# Claves de autenticación (JWT_PRIVATE_KEY, JWT_PUBLIC_KEY, REFRESH_ROTATION_KEY):
+openssl genpkey -algorithm ed25519 -out jwt_key.pem
+printf "JWT_PRIVATE_KEY='%s'\n" "$(awk '{printf "%s\\n", $0}' jwt_key.pem)" >> .env
+printf "JWT_PUBLIC_KEY='%s'\n" "$(openssl pkey -in jwt_key.pem -pubout | awk '{printf "%s\\n", $0}')" >> .env
+printf "REFRESH_ROTATION_KEY='%s'\n" "$(openssl rand -base64 48)" >> .env
+rm jwt_key.pem
 ```
 
-6. **Ejecutar migraciones y iniciar servidor**
+6. **Correo en local (Mailpit)**
+```bash
+# Buzón falso para ver los correos de verificación y recuperación: http://localhost:8025
+docker run -d --name lunance-mailpit -p 127.0.0.1:8025:8025 -p 127.0.0.1:1025:1025 axllent/mailpit:v1.33.1
+```
+Con `ENVIRONMENT=DEV` la API manda los correos por SMTP a `localhost:1025` (valores por defecto de `SMTP_HOST`/`SMTP_PORT`). Los enlaces apuntan a `EMAIL_LINK_BASE_URL` o, si está vacío, a `FRONTEND_URL`. En producción hacen falta `RESEND_API_KEY`, `EMAIL_FROM` con un dominio verificado en Resend y `EMAIL_LINK_BASE_URL` https. Ver [DOCKER_SETUP.md](docs/DOCKER_SETUP.md#-correo-en-local-con-mailpit).
+
+7. **Google y Apple (opcional)**: ver [Iniciar sesión con Google y Apple](#-iniciar-sesión-con-google-y-apple). Sin configurarlos, sus rutas responden `503 AUTH_PROVIDER_NOT_CONFIGURED` y el resto funciona igual.
+
+8. **Ejecutar migraciones y iniciar servidor**
 ```bash
 alembic upgrade head
 uvicorn src.main:app --reload
@@ -184,16 +202,46 @@ uvicorn src.main:app --reload
 
 > 🐳 **Para gestión avanzada de contenedores**: Consulta [DOCKER_SETUP.md](docs/DOCKER_SETUP.md)
 
+## 🔑 Iniciar sesión con Google y Apple
+
+Los dos son opcionales y se encienden por separado: un proveedor sin client IDs queda apagado. Van juntos en la app de iOS: **App Store Review Guideline 4.8** exige ofrecer Sign in with Apple (u otra opción equivalente que respete la privacidad) si la app ofrece un login de terceros como Google. Y la **5.1.1(v)** exige poder borrar la cuenta desde la app, revocando el token de Apple (por eso se guarda; el borrado de cuenta llega en otra rama).
+
+### Google Cloud Console
+
+1. Crea (o elige) un proyecto y configura la **pantalla de consentimiento de OAuth** (APIs y servicios › Pantalla de consentimiento): nombre de la app, correo de soporte, dominios autorizados (`lunance.app`) y los scopes `openid`, `email` y `profile`.
+2. En **Credenciales › Crear credenciales › ID de cliente de OAuth**, crea un cliente por plataforma:
+   - **Aplicación web**: orígenes de JavaScript autorizados (`https://lunance.app`, `http://localhost:3000` en desarrollo).
+   - **iOS**: el bundle ID de la app.
+   - **Android**: el nombre del paquete y la huella SHA-1 del certificado de firma (debug y release).
+3. Copia los tres client IDs (`…apps.googleusercontent.com`) en `GOOGLE_CLIENT_IDS`, separados por comas. El backend no necesita el client secret: solo comprueba los ID tokens.
+
+### Apple Developer
+
+1. **Identifiers › App IDs**: en el App ID de la app de iOS activa **Sign in with Apple** (como *primary App ID*). En **Server-to-Server Notification Endpoint** pon `https://api.lunance.app/api/v2/auth/apple/notifications`.
+2. **Identifiers › Services IDs**: crea uno para la web (p. ej. `app.lunance.web`), activa Sign in with Apple, asócialo al App ID anterior y registra el dominio (`lunance.app`) y la URL de retorno de la web.
+3. **Keys**: crea una clave con **Sign in with Apple** habilitado (asociada al App ID) y descarga el `.p8` (solo se puede descargar una vez). Anota su **Key ID** y tu **Team ID** (esquina superior derecha de la cuenta).
+4. En el `.env`:
+   - `APPLE_CLIENT_IDS`: bundle ID de iOS y Services ID de la web, separados por comas.
+   - `APPLE_TEAM_ID`, `APPLE_KEY_ID` y `APPLE_PRIVATE_KEY` (el contenido del `.p8` en una línea con `\n`):
+     ```bash
+     printf "APPLE_PRIVATE_KEY='%s'\n" "$(awk '{printf "%s\\n", $0}' AuthKey_XXXXXXXXXX.p8)" >> .env
+     printf "APPLE_TOKEN_ENCRYPTION_KEY='%s'\n" "$(openssl rand -base64 48)" >> .env
+     ```
+   - `APPLE_TOKEN_ENCRYPTION_KEY` cifra el refresh token de Apple en la base; si se cambia, los guardados dejan de poder descifrarse (se renuevan en el siguiente login con Apple).
+
+En PROD, con Apple encendido, la app no arranca sin la clave `.p8` y la clave de cifrado. Los detalles del flujo (vinculación por correo, nonce, notificaciones) están en [ARCHITECTURE.md](docs/ARCHITECTURE.md#iniciar-sesión-con-google-y-apple) y los endpoints en [API_USAGE.md](docs/API_USAGE.md#iniciar-sesión-con-google).
+
 ## 📖 Uso de la API
 
 La API REST de Lunance IA v2 utiliza autenticación JWT y sigue los principios de Clean Architecture.
 
 ### Endpoints Principales
-- 🔐 **Autenticación**: `/api/v2/auth/` (register, login, refresh, logout, me)
+- 🔐 **Autenticación**: `/api/v2/auth/` (register, email/verify, email/verify/resend, login, google, apple, apple/notifications, providers, refresh, logout, me, sessions, password/forgot, password/reset, password/change)
 - 💳 **Cuentas**: `/api/v2/account/` (CRUD completo + activación/desactivación)
 - 💰 **Transacciones**: `/api/v2/transaction/` (CRUD completo)
 - 🔄 **Suscripciones**: `/api/v2/subscription/` (CRUD completo + cargos + activación)
-- 📈 **Inversiones**: `/api/v2/investments/` (rendimientos históricos + proyecciones)
+- 📈 **Inversiones**: `/api/v2/investments/` (rendimientos históricos + proyecciones por cuenta)
+- 🐷 **Apartados de inversión**: `/api/v2/positions/` (crear apartados, configurar topes, depositar, retirar, liquidar + rendimientos y proyecciones por apartado)
 - 🏦 **Bancos**: `/api/v2/bank/` (catálogo de bancos)
 - 🏷️ **Categorías**: `/api/v2/category/` (listado de categorías)
 - 📊 **Dashboard**: `/api/v2/dashboard/` (resumen financiero)
@@ -241,8 +289,13 @@ Lunance IA utiliza **Clean Architecture + Domain-Driven Design** para garantizar
 
 ## 🔒 Seguridad
 
-- **Autenticación propia**: Usuario y contraseña, con contraseñas hasheadas mediante bcrypt
-- **JWT Tokens**: Access tokens HS256 firmados por la API, con refresh tokens rotativos guardados como hash
+- **Autenticación propia**: Correo y contraseña (el correo se verifica antes de crear la cuenta), con contraseñas hasheadas mediante Argon2id
+- **Anti-enumeración**: registro, reenvío y recuperación de contraseña responden igual exista o no el correo
+- **Bloqueo del login**: por correo + IP y por correo en Redis tras varios intentos fallidos; si Redis cae, login, registro y recuperación responden `503`
+- **Sesiones por dispositivo**: access tokens EdDSA (Ed25519) de 10 min con `sid`; refresh tokens opacos rotativos (cookie httpOnly en web, body en ios/android), con detección de reuso
+- **Revocación inmediata**: cerrar una sesión desde otro dispositivo invalida su access token al instante (Redis + MySQL como autoridad)
+- **Google y Apple**: ID tokens verificados con las claves públicas del proveedor (en caché), audiencia, emisor, caducidad y nonce; cada token sirve una sola vez (Redis, fail-closed); el refresh token de Apple se guarda cifrado con AES-256-GCM
+- **Auditoría**: registro de inicios de sesión (con el método), cierres de sesión, registros, cambios de contraseña, vinculaciones de Google/Apple y avisos de Apple en `auth_events`
 - **Rate limiting de autenticación**: Límites por endpoint y por IP ante intentos fallidos
 - **Validación robusta**: Schemas Pydantic en todos los endpoints
 - **CORS Configurado**: Según entorno (PROD: lista cerrada de dominios, DEV/TEST: `FRONTEND_URL`)

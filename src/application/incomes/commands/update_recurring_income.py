@@ -2,19 +2,22 @@ from dataclasses import dataclass
 from typing import cast
 
 from application.dto.recurring_income_dto import (
-    UpdateRecurringIncomeDTO,
     RecurringIncomeResponseDTO,
+    UpdateRecurringIncomeDTO,
 )
 from domain.objects.money import Money
-from domain.repositories.recurring_income_repository import RecurringIncomeRepository
-from domain.repositories.category_repository import CategoryRepository
-from domain.repositories.account_repository import AccountRepository
+from domain.repositories.accounts.account_repository import AccountRepository
+from domain.repositories.categories.category_repository import CategoryRepository
+from domain.repositories.incomes.recurring_income_repository import (
+    RecurringIncomeRepository,
+)
 from domain.repositories.unit_of_work import AbstractUnitOfWork
 from shared.exceptions.domain import (
-    CategoryNotFoundError,
+    AccountCurrencyMismatchError,
     AccountNotFoundError,
-    RecurringIncomeNotFoundError,
+    CategoryNotFoundError,
     InvalidIncomeDateRangeError,
+    RecurringIncomeNotFoundError,
 )
 
 
@@ -61,6 +64,11 @@ class UpdateRecurringIncomeHandler:
             )
             if not account:
                 raise AccountNotFoundError(dto.account_uuid)
+            # Se deposita en la moneda de la cuenta: solo cambia a otra de la misma moneda.
+            if account.currency != income.amount.currency:
+                raise AccountCurrencyMismatchError(
+                    income.amount.currency, account.currency
+                )
 
             income.account_id = cast(int, account.id)
 

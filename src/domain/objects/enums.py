@@ -1,6 +1,14 @@
 from enum import Enum
 
 
+class Currency(str, Enum):
+    """Monedas con las que se puede tener una cuenta o un apartado."""
+
+    MXN = "MXN"
+    USD = "USD"
+    EUR = "EUR"
+
+
 class InterestType(str, Enum):
     SIMPLE = "SIMPLE"
     COMPOUND = "COMPOUND"
@@ -86,6 +94,66 @@ class InstallmentType(str, Enum):
     WITH_INTEREST = "WITH_INTEREST"
 
 
+class PositionType(str, Enum):
+    ON_DEMAND = "ON_DEMAND"
+    FIXED_TERM = "FIXED_TERM"
+
+
+class PositionStatus(str, Enum):
+    ACTIVE = "ACTIVE"
+    MATURED = "MATURED"
+    LIQUIDATED = "LIQUIDATED"
+
+
+class MaturityAction(str, Enum):
+    AUTO_RENEW = "AUTO_RENEW"
+    LIQUIDATE = "LIQUIDATE"
+    HOLD = "HOLD"
+
+
+class OverflowAction(str, Enum):
+    """Destino del dinero que ya no cabe en un apartado con tope."""
+
+    TO_AVAILABLE = "TO_AVAILABLE"
+    TO_POSITION = "TO_POSITION"
+
+
+class Market(str, Enum):
+    """Dónde cotiza un valor. SIC: valores extranjeros listados en México, en pesos."""
+
+    BMV = "BMV"
+    SIC = "SIC"
+    US = "US"
+
+
+class InstrumentType(str, Enum):
+    STOCK = "STOCK"
+    ETF = "ETF"
+    FIBRA = "FIBRA"
+    OTHER = "OTHER"
+
+
+class ProviderSymbolStatus(str, Enum):
+    """Si un proveedor tiene el valor. UNSUPPORTED: no lo conoce o su plan no lo cubre."""
+
+    ACTIVE = "ACTIVE"
+    UNSUPPORTED = "UNSUPPORTED"
+
+
+class TradeType(str, Enum):
+    """Operaciones sobre un valor. DIVIDEND entra al disponible; SPLIT no mueve dinero."""
+
+    BUY = "BUY"
+    SELL = "SELL"
+    DIVIDEND = "DIVIDEND"
+    SPLIT = "SPLIT"
+
+
+class HoldingStatus(str, Enum):
+    OPEN = "OPEN"
+    CLOSED = "CLOSED"
+
+
 class APIKeyScope(str, Enum):
     TRANSACTIONS_READ = "transactions:read"
     TRANSACTIONS_WRITE = "transactions:write"
@@ -97,6 +165,7 @@ class APIKeyScope(str, Enum):
     GOALS_READ = "goals:read"
     GOALS_WRITE = "goals:write"
     INVESTMENTS_READ = "investments:read"
+    INVESTMENTS_WRITE = "investments:write"
     ACCOUNTS_WRITE = "accounts:write"
     SUBSCRIPTIONS_READ = "subscriptions:read"
     SUBSCRIPTIONS_WRITE = "subscriptions:write"
@@ -106,3 +175,5 @@ class APIKeyScope(str, Enum):
     BANKS_READ = "banks:read"
     INCOMES_READ = "incomes:read"
     INCOMES_WRITE = "incomes:write"
+    BRIEFS_READ = "briefs:read"
+    BRIEFS_WRITE = "briefs:write"

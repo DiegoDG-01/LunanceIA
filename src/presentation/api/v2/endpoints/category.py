@@ -1,22 +1,20 @@
-from fastapi import APIRouter, Request, Depends
+from fastapi import APIRouter, Depends, Request
 
-from domain.entities.user import User
-from domain.objects.enums import APIKeyScope
-from presentation.dependencies.auth_deps import require_scope
-from presentation.schemas.responses.category import (
-    CategoryResponse,
-    CategoryListResponse,
-)
-from presentation.dependencies import get_categories_handler
 from application.categories.queries.get_categories import (
-    GetCategoriesQuery,
     GetCategoriesHandler,
+    GetCategoriesQuery,
 )
-
-
+from domain.entities.users.user import User
+from domain.objects.enums import APIKeyScope
 from infrastructure.rate_limiting.limiters import (
     enforce_rate_limit,
     limiter_50_per_minute,
+)
+from presentation.dependencies import get_categories_handler
+from presentation.dependencies.auth_deps import require_scope
+from presentation.schemas.responses.category import (
+    CategoryListResponse,
+    CategoryResponse,
 )
 
 router = APIRouter()
@@ -29,7 +27,7 @@ async def get_categories(
     current_user: User = Depends(require_scope(APIKeyScope.CATEGORIES_READ.value)),
     handler: GetCategoriesHandler = Depends(get_categories_handler),
 ):
-    enforce_rate_limit(limiter_50_per_minute, request)
+    await enforce_rate_limit(limiter_50_per_minute, request)
     query = GetCategoriesQuery(only_active=only_active)
 
     categories = await handler.handle(query)

@@ -1,57 +1,64 @@
+from datetime import date
+from typing import cast
+
 from fastapi import (
     APIRouter,
     Depends,
-    status,
-    Response,
+    Query,
     Request,
+    Response,
+    status,
 )
 
-from domain.objects.enums import APIKeyScope
-from application.transactions.queries.get_transactions import GetTransactionsQuery
-from application.transactions.queries.get_transactions import GetTransactionsHandler
-from domain.entities.user import User
 from application.dto.transaction_dto import CreateTransactionDTO
-from presentation.schemas.responses.transaction import TransactionResponse
-from presentation.schemas.requests.transaction import CreateTransactionRequest
-from presentation.dependencies.auth_deps import require_scope
-from presentation.dependencies import (
-    get_create_transaction_handler,
-    get_transactions_handler,
-    get_delete_transaction_handler,
-    get_transaction_by_uuid_handler,
+from application.transactions.commands.create_transaction import (
+    CreateTransactionCommand,
+    CreateTransactionHandler,
 )
 from application.transactions.commands.delete_transaction import (
     DeleteTransactionCommand,
     DeleteTransactionHandler,
 )
-from application.transactions.commands.create_transaction import (
-    CreateTransactionCommand,
-    CreateTransactionHandler,
-)
-from application.transactions.queries.get_transaction_by_uuid import (
-    GetTransactionByUuidQuery,
-    GetTransactionByUuidHandler,
-)
-from typing import Optional, cast
-from datetime import date
-from fastapi import Query
-from domain.objects.enums import TransactionType
-
-from presentation.schemas.requests.transaction import UpdateTransactionRequest
 from application.transactions.commands.update_transaction import (
     UpdateTransactionCommand,
     UpdateTransactionCommandHandler,
 )
-from presentation.dependencies import get_update_transaction_handler
-from shared.exceptions.domain import TransactionNotFoundError
-
+from application.transactions.queries.get_transaction_by_uuid import (
+    GetTransactionByUuidHandler,
+    GetTransactionByUuidQuery,
+)
+from application.transactions.queries.get_transactions import (
+    GetTransactionsHandler,
+    GetTransactionsQuery,
+)
+from domain.entities.users.user import User
+from domain.objects.enums import APIKeyScope, TransactionType
 from infrastructure.rate_limiting.limiters import (
     enforce_rate_limit,
-    limiter_50_per_minute,
-    limiter_20_per_minute,
-    limiter_15_per_minute,
     limiter_10_per_minute,
+    limiter_15_per_minute,
+    limiter_20_per_minute,
+    limiter_50_per_minute,
 )
+from presentation.dependencies import (
+    get_create_transaction_handler,
+    get_delete_transaction_handler,
+    get_transaction_by_uuid_handler,
+    get_transactions_handler,
+    get_update_transaction_handler,
+)
+from presentation.dependencies.auth_deps import require_scope
+from presentation.dependencies.idempotency_deps import (
+    Idempotency,
+    accept_idempotency_key,
+    require_idempotency_key,
+)
+from presentation.schemas.requests.transaction import (
+    CreateTransactionRequest,
+    UpdateTransactionRequest,
+)
+from presentation.schemas.responses.transaction import TransactionResponse
+from shared.exceptions.domain import TransactionNotFoundError
 
 router = APIRouter()
 
@@ -62,13 +69,13 @@ async def get_transactions(
     # 📥 QUERY PARAMETERS: Recibe filtros del HTTP request
     skip: int = Query(0, ge=0, description="Saltar N transacciones"),
     limit: int = Query(100, ge=1, le=1000, description="Máximo de resultados"),
-    start_date: Optional[date] = Query(None, description="Filtrar desde esta fecha"),
-    end_date: Optional[date] = Query(None, description="Filtrar hasta esta fecha"),
-    transaction_type: Optional[TransactionType] = Query(
+    start_date: date | None = Query(None, description="Filtrar desde esta fecha"),
+    end_date: date | None = Query(None, description="Filtrar hasta esta fecha"),
+    transaction_type: TransactionType | None = Query(
         None, description="Tipo de transacción"
     ),
-    category_id: Optional[int] = Query(None, gt=0, description="ID de categoría"),
-    account_uuid: Optional[str] = Query(None, description="UUID de la cuenta"),
+    category_id: int | None = Query(None, gt=0, description="ID de categoría"),
+    account_uuid: str | None = Query(None, description="UUID de la cuenta"),
     # 🔐 DEPENDENCIAS: Inyección automática de FastAPI
     current_user: User = Depends(require_scope(APIKeyScope.TRANSACTIONS_READ.value)),
     handler: GetTransactionsHandler = Depends(get_transactions_handler),
@@ -77,7 +84,7 @@ async def get_transactions(
     🌐 ENDPOINT HTTP: Punto de entrada para obtener transacciones
     ✨ Función: Valida input → crea query → ejecuta caso de uso → formatea response
     """
-    enforce_rate_limit(limiter_50_per_minute, request)
+    await enforce_rate_limit(limiter_50_per_minute, request)
     # 📦 Crear el query object con todos los filtros
     query = GetTransactionsQuery(
         user_id=cast(int, current_user.id),  # 🔒 Del token JWT
@@ -104,7 +111,7 @@ async def get_transaction_by_uuid(
     current_user: User = Depends(require_scope(APIKeyScope.TRANSACTIONS_READ.value)),
     handler: GetTransactionByUuidHandler = Depends(get_transaction_by_uuid_handler),
 ):
-    enforce_rate_limit(limiter_50_per_minute, request)
+    await enforce_rate_limit(limiter_50_per_minute, request)
     query = GetTransactionByUuidQuery(
         uuid=transaction_uuid, user_id=cast(int, current_user.id)
     )
@@ -119,8 +126,9 @@ async def create_transaction(
     transaction_request: CreateTransactionRequest,
     current_user: User = Depends(require_scope(APIKeyScope.TRANSACTIONS_WRITE.value)),
     handler: CreateTransactionHandler = Depends(get_create_transaction_handler),
+    idempotency: Idempotency = Depends(require_idempotency_key),
 ):
-    enforce_rate_limit(limiter_20_per_minute, request)
+    await enforce_rate_limit(limiter_20_per_minute, request)
     # Convertir request → DTO
     dto = CreateTransactionDTO(
         account_uuid=transaction_request.account_uuid,
@@ -134,9 +142,13 @@ async def create_transaction(
     )
 
     command = CreateTransactionCommand(dto=dto)
-    result = await handler.handle(command)
 
-    return TransactionResponse(**result.__dict__)
+    async def operation():
+        result = await handler.handle(command)
+
+        return TransactionResponse(**result.__dict__)
+
+    return await idempotency.run(cast(int, current_user.id), operation)
 
 
 @router.put("/{transaction_uuid}/", response_model=TransactionResponse)
@@ -146,8 +158,9 @@ async def update_transaction(
     update_request: UpdateTransactionRequest,
     current_user: User = Depends(require_scope(APIKeyScope.TRANSACTIONS_WRITE.value)),
     handler: UpdateTransactionCommandHandler = Depends(get_update_transaction_handler),
+    idempotency: Idempotency = Depends(accept_idempotency_key),
 ):
-    enforce_rate_limit(limiter_15_per_minute, request)
+    await enforce_rate_limit(limiter_15_per_minute, request)
     command = UpdateTransactionCommand(
         transaction_uuid=transaction_uuid,
         user_id=cast(int, current_user.id),
@@ -160,8 +173,11 @@ async def update_transaction(
         account_uuid=update_request.account_uuid,
     )
 
-    updated_transaction = await handler.handle(command)
-    return TransactionResponse(**updated_transaction.__dict__)
+    async def operation():
+        updated_transaction = await handler.handle(command)
+        return TransactionResponse(**updated_transaction.__dict__)
+
+    return await idempotency.run(cast(int, current_user.id), operation)
 
 
 @router.delete("/{transaction_uuid}/", status_code=status.HTTP_204_NO_CONTENT)
@@ -170,6 +186,7 @@ async def delete_transaction(
     transaction_uuid: str,
     current_user: User = Depends(require_scope(APIKeyScope.TRANSACTIONS_WRITE.value)),
     handler: DeleteTransactionHandler = Depends(get_delete_transaction_handler),
+    idempotency: Idempotency = Depends(accept_idempotency_key),
 ):
     """
     Elimina una transacción específica.
@@ -178,15 +195,18 @@ async def delete_transaction(
     - Requiere ownership: solo el dueño puede eliminar
     - Retorna 204 si exitoso, 404 si no encontrado
     """
-    enforce_rate_limit(limiter_10_per_minute, request)
+    await enforce_rate_limit(limiter_10_per_minute, request)
     command = DeleteTransactionCommand(
         uuid=transaction_uuid, user_id=cast(int, current_user.id)
     )
 
-    deleted = await handler.handle(command)
+    async def operation():
+        deleted = await handler.handle(command)
 
-    if not deleted:
-        raise TransactionNotFoundError(command.uuid)
+        if not deleted:
+            raise TransactionNotFoundError(command.uuid)
 
-    # 204 No Content - successful deletion
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
+        # 204 No Content - successful deletion
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+    return await idempotency.run(cast(int, current_user.id), operation)

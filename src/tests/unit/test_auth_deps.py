@@ -3,12 +3,10 @@
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
-import httpx
 import pytest
 from fastapi import HTTPException
 
 from presentation.dependencies import auth_deps
-from shared.exceptions.application import ExternalServiceError
 from shared.exceptions.base import UnauthorizedError
 from shared.exceptions.domain import UserInactiveError
 
@@ -23,39 +21,6 @@ def _request(ip: str = "203.0.113.10") -> SimpleNamespace:
         client=SimpleNamespace(host=ip),
         url=SimpleNamespace(path="/api/v2/test"),
     )
-
-
-def _response(status_code: int, json_data: dict | None = None) -> httpx.Response:
-    return httpx.Response(
-        status_code=status_code,
-        json=json_data or {},
-        request=httpx.Request("GET", "https://auth0.test/userinfo"),
-    )
-
-
-class TestGetUserInfo:
-    def test_returns_payload_on_success(self, monkeypatch):
-        monkeypatch.setattr(
-            httpx, "get", lambda *a, **k: _response(200, {"sub": "auth0|123"})
-        )
-
-        assert auth_deps.get_user_info("token")["sub"] == "auth0|123"
-
-    def test_raises_external_service_error_on_http_error_status(self, monkeypatch):
-        """Regresión M3: un status != 200 debe fallar, no devolver None."""
-        monkeypatch.setattr(httpx, "get", lambda *a, **k: _response(401))
-
-        with pytest.raises(ExternalServiceError):
-            auth_deps.get_user_info("token")
-
-    def test_raises_external_service_error_on_network_error(self, monkeypatch):
-        def _network_error(*a, **k):
-            raise httpx.ConnectError("connection refused")
-
-        monkeypatch.setattr(httpx, "get", _network_error)
-
-        with pytest.raises(ExternalServiceError):
-            auth_deps.get_user_info("token")
 
 
 @pytest.mark.asyncio
@@ -135,10 +100,15 @@ class TestGetUserDualAuth:
         # enforce_rate_limit hace short-circuit con ENVIRONMENT=TEST; lo desactivamos
         # sustituyendo el settings del módulo (robusto ante la inmutabilidad de pydantic).
         monkeypatch.setattr(limiters_mod, "settings", SimpleNamespace(ENVIRONMENT="DEV"))
+        from fakeredis import FakeAsyncRedis
+
+        from infrastructure.cache.redis import set_redis
+
+        set_redis(FakeAsyncRedis(decode_responses=True))
 
         service = AsyncMock()
         service.authenticate.side_effect = UnauthorizedError("Invalid or expired API key")
-        # IP dedicada: el limitador es un singleton en memoria compartido por la sesión.
+        # IP dedicada para no compartir contador con otros tests.
         request = _request(ip="198.51.100.42")
 
         async def _attempt():
@@ -167,6 +137,7 @@ class TestGetUserDualAuth:
         with pytest.raises(HTTPException) as exc_info:
             await _attempt()
         assert exc_info.value.status_code == 429
+        set_redis(None)
 
 
 @pytest.mark.asyncio

@@ -1,12 +1,18 @@
 from dataclasses import dataclass
-from datetime import date
+from datetime import UTC, datetime
+
+from pydantic_ai.exceptions import ModelHTTPError, UnexpectedModelBehavior
 
 from application.ai.schemas.expense_analysis import ExpenseAnalysis
 from application.interfaces.ai_agent import AIAgentInterface
-from domain.repositories.transaction_repository import TransactionRepository
-from shared.exceptions.domain import TransactionNotActivityError
-from pydantic_ai.exceptions import UnexpectedModelBehavior, ModelHTTPError
-from shared.exceptions.domain import AIInvalidResponseError, AIServiceError
+from domain.repositories.transactions.transaction_repository import (
+    TransactionRepository,
+)
+from shared.exceptions.domain import (
+    AIInvalidResponseError,
+    AIServiceError,
+    TransactionNotActivityError,
+)
 
 
 @dataclass
@@ -26,24 +32,31 @@ class GetExpenseAdvisorHandler:
     async def handle(self, query: GetExpenseAdvisorQuery) -> ExpenseAnalysis:
         transactions = await self.transaction_repository.get_by_date_range(
             query.user_id,
-            start_date=date.today().replace(day=1),
-            end_date=date.today(),
+            start_date=datetime.now(UTC).date().replace(day=1),
+            end_date=datetime.now(UTC).date(),
         )
 
         if not transactions:
             raise TransactionNotActivityError()
 
-        expense_summary = [
-            {
-                "category": category_name,
-                "amount": float(t.amount.amount),
-                "type": t.transaction_type.value,
-                "description": t.description,
-            }
-            for t, _, _, _, category_name in transactions
-        ]
+        # Agrupados por moneda: el modelo no debe sumar montos de monedas distintas.
+        expense_summary: dict[str, list[dict]] = {}
+        for t, _, _, _, category_name in transactions:
+            expense_summary.setdefault(t.amount.currency, []).append(
+                {
+                    "category": category_name,
+                    "amount": float(t.amount.amount),
+                    "type": t.transaction_type.value,
+                    "description": t.description,
+                }
+            )
 
-        prompt = f"Analiza estos gastos del mes (Recuerda que son pesos - MXN):\n<user_data>\n{expense_summary}\n</user_data>"
+        prompt = (
+            "Analiza estos movimientos del mes. Vienen agrupados por moneda (MXN, USD o "
+            "EUR): no sumes ni compares montos de monedas distintas como si fueran la "
+            "misma.\n<user_data>\n"
+            f"{expense_summary}\n</user_data>"
+        )
         try:
             result = await self.agent.run(
                 prompt,

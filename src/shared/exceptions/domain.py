@@ -1,9 +1,9 @@
-from pydantic import EmailStr
 from shared.exceptions.base import (
-    ValidationError,
-    NotFoundError,
     BusinessRuleError,
     LunanceException,
+    NotFoundError,
+    UnauthorizedError,
+    ValidationError,
 )
 
 
@@ -29,11 +29,62 @@ class UserInactiveError(BusinessRuleError):
         super().__init__("El usuario está inactivo")
 
 
-class EmailAlreadyExistsError(ValidationError):
-    """Email ya existe."""
+class SessionExpiredError(UnauthorizedError):
+    """La sesión no existe, se cerró o venció: hay que volver a iniciar sesión."""
 
-    def __init__(self, email: EmailStr):
-        super().__init__(f"El email {email} ya está registrado")
+    def __init__(self, reason: str = "Session expired or revoked"):
+        super().__init__(reason)
+
+
+class SessionNotFoundError(NotFoundError):
+    """Sesión inexistente o de otro usuario."""
+
+    def __init__(self, session_uuid: str):
+        super().__init__(f"Sesión {session_uuid} no encontrada")
+
+
+class EmailNotVerifiedError(BusinessRuleError):
+    """La contraseña es la de un registro pendiente: falta abrir el enlace del correo."""
+
+    def __init__(self):
+        super().__init__("El correo aún no está confirmado")
+
+
+class InvalidEmailTokenError(ValidationError):
+    """Enlace de verificación o de recuperación inexistente, ya usado o caducado."""
+
+    def __init__(self):
+        super().__init__("El enlace no es válido o ya caducó")
+
+
+class InvalidCurrentPasswordError(BusinessRuleError):
+    """La contraseña actual no coincide al cambiarla (o la cuenta no tiene contraseña)."""
+
+    def __init__(self):
+        super().__init__("La contraseña actual no es correcta")
+
+
+class PasswordUnchangedError(ValidationError):
+    """La contraseña nueva es igual a la actual."""
+
+    def __init__(self):
+        super().__init__(
+            "La contraseña nueva debe ser distinta de la actual",
+            [
+                {
+                    "loc": ["body", "new_password"],
+                    "msg": "",
+                    "type": "PASSWORD_SAME_AS_CURRENT",
+                }
+            ],
+        )
+
+
+class EmailAlreadyExistsError(ValidationError):
+    """Email ya existe. El mensaje no lleva el correo: acaba en los logs."""
+
+    def __init__(self):
+        super().__init__("El email ya está registrado")
 
 
 # Account Exceptions
@@ -127,6 +178,15 @@ class InvalidTransactionTypeError(ValidationError):
         super().__init__(f"Tipo de transacción inválido: {transaction_type}")
 
 
+class InstallmentTransactionModificationError(BusinessRuleError):
+    """Evita modificar movimientos que forman parte de una compra a meses."""
+
+    def __init__(self):
+        super().__init__(
+            "La transacción inicial de una compra a meses no puede editarse ni eliminarse por separado"
+        )
+
+
 class CategoryNotFoundError(NotFoundError):
     """Categoría no encontrada."""
 
@@ -140,11 +200,6 @@ class InvalidCurrencyError(ValidationError):
 
     def __init__(self, currency: str):
         super().__init__(f"Moneda inválida: {currency}")
-
-
-class InvestmentSettingsNotFoundError(NotFoundError):
-    def __init__(self, investment_uuid: str):
-        super().__init__(f"Investment con UUID {investment_uuid} no encontrada")
 
 
 class CreditCardSettingsNotFoundError(NotFoundError):
@@ -229,11 +284,6 @@ class InvalidInvestmentRateError(ValidationError):
 class InvalidPenaltyPercentageError(ValidationError):
     def __init__(self, penalty_percentage: str):
         super().__init__(f"Penalty percentage invalido: {penalty_percentage}")
-
-
-class InvalidInvestmentTypeError(ValidationError):
-    def __init__(self, investment_type: str):
-        super().__init__(f"Investment type invalido: {investment_type}")
 
 
 class InvalidBillingCycleDayError(ValidationError):
@@ -383,3 +433,263 @@ class InvalidSubscriptionDateRangeError(ValidationError):
         super().__init__(
             f"La fecha de fin ({end_date}) no puede ser anterior a la de inicio ({start_date})"
         )
+
+
+# Investment Position Exceptions
+class InstrumentNotFoundError(NotFoundError):
+    """Valor (acción, ETF o FIBRA) no encontrado en el catálogo."""
+
+    def __init__(self, instrument_uuid: str):
+        super().__init__(f"Valor con ID {instrument_uuid} no encontrado")
+
+
+class SecurityTradeNotFoundError(NotFoundError):
+    """Operación (compra, venta, dividendo o split) no encontrada."""
+
+    def __init__(self, trade_uuid: str):
+        super().__init__(f"Operación con ID {trade_uuid} no encontrada")
+
+
+class SecurityHoldingNotFoundError(NotFoundError):
+    """Tenencia de un valor no encontrada."""
+
+    def __init__(self, holding_uuid: str):
+        super().__init__(f"Tenencia con ID {holding_uuid} no encontrada")
+
+
+class InvalidSecurityTradeError(ValidationError):
+    """Los datos de la operación no son válidos para su tipo."""
+
+    def __init__(self, reason: str):
+        super().__init__(f"Operación no válida: {reason}")
+
+
+class InsufficientSharesError(BusinessRuleError):
+    """Una venta o un split dejaría la tenencia con menos títulos de los que hay."""
+
+    def __init__(self, symbol: str, on: str, available: str, requested: str):
+        super().__init__(
+            f"No hay suficientes títulos de {symbol} el {on}: hay {available} y se "
+            f"necesitan {requested}"
+        )
+
+
+class SecurityAccountTypeNotAllowedError(BusinessRuleError):
+    """El tipo de cuenta no admite acciones."""
+
+    def __init__(self, account_type: str):
+        super().__init__(f"Las cuentas de tipo {account_type} no admiten acciones")
+
+
+class TransferCurrencyMismatchError(BusinessRuleError):
+    """Las dos cuentas de una transferencia no están en la misma moneda."""
+
+    def __init__(self, source_currency: str, destination_currency: str):
+        super().__init__(
+            f"La cuenta de origen es en {source_currency} y la de destino en "
+            f"{destination_currency}: solo se transfiere entre cuentas de la misma moneda"
+        )
+
+
+class AccountCurrencyMismatchError(BusinessRuleError):
+    """El monto o el destino no están en la moneda de la cuenta."""
+
+    def __init__(self, account_currency: str, other_currency: str):
+        super().__init__(
+            f"La cuenta es en {account_currency} y se pidió {other_currency}: "
+            "el dinero se queda en la moneda de su cuenta"
+        )
+
+
+class SecurityCurrencyMismatchError(BusinessRuleError):
+    """La moneda de la cuenta no es la del valor."""
+
+    def __init__(self, account_currency: str, instrument_currency: str):
+        super().__init__(
+            f"El valor cotiza en {instrument_currency} y la cuenta es en "
+            f"{account_currency}: usa una cuenta en {instrument_currency}"
+        )
+
+
+class SecurityTradeTransactionLockedError(BusinessRuleError):
+    """La transacción pertenece a una operación de acciones: se edita desde ahí."""
+
+    def __init__(self):
+        super().__init__(
+            "Esta transacción es de una operación de acciones; edítala o bórrala desde "
+            "/securities/trades"
+        )
+
+
+class InvestmentPositionNotFoundError(NotFoundError):
+    """Apartado de inversión no encontrado."""
+
+    def __init__(self, position_uuid: str):
+        super().__init__(f"Apartado de inversión con ID {position_uuid} no encontrado")
+
+
+class InvestmentPositionNotActiveError(BusinessRuleError):
+    """Apartado de inversión no activo."""
+
+    def __init__(self, position_uuid: str, status: str):
+        super().__init__(
+            f"El apartado {position_uuid} no admite esta operación (estado: {status})"
+        )
+
+
+class InvestmentPositionLockedError(BusinessRuleError):
+    """Apartado de inversión bloqueado por periodo de permanencia."""
+
+    def __init__(self, position_uuid: str, lock_period_end_date: str):
+        super().__init__(
+            f"El apartado {position_uuid} está bloqueado hasta {lock_period_end_date}"
+        )
+
+
+class FixedTermDepositNotAllowedError(BusinessRuleError):
+    """Depósito no permitido en apartado a plazo fijo."""
+
+    def __init__(self, position_uuid: str):
+        super().__init__(
+            f"El apartado {position_uuid} es a plazo fijo y no admite depósitos después de creado"
+        )
+
+
+class FixedTermWithdrawalNotAllowedError(BusinessRuleError):
+    """Retiro parcial no permitido en apartado a plazo fijo."""
+
+    def __init__(self, position_uuid: str):
+        super().__init__(
+            f"El apartado {position_uuid} es a plazo fijo y no admite retiros parciales; debe liquidarse por completo"
+        )
+
+
+class InvalidFixedTermConfigError(ValidationError):
+    """Configuración de plazo fijo inválida."""
+
+    def __init__(self):
+        super().__init__(
+            "Un apartado a plazo fijo requiere 'term_days' o 'maturity_date'"
+        )
+
+
+class InvestmentPositionNotMaturedError(BusinessRuleError):
+    """Apartado de inversión aún no vencido."""
+
+    def __init__(self, position_uuid: str, maturity_date: str):
+        super().__init__(
+            f"El apartado {position_uuid} aún no vence (vencimiento: {maturity_date})"
+        )
+
+
+class PositionAccountTypeNotAllowedError(BusinessRuleError):
+    """Tipo de cuenta no admite apartados de inversión."""
+
+    def __init__(self, account_type: str):
+        super().__init__(
+            f"Las cuentas de tipo {account_type} no admiten apartados de inversión"
+        )
+
+
+class InvalidPositionCapError(ValidationError):
+    """Configuración de tope y desbordamiento inválida."""
+
+    def __init__(self, reason: str):
+        super().__init__(f"Configuración de tope inválida: {reason}")
+
+
+class PositionCapExceededError(BusinessRuleError):
+    """El monto inicial del apartado supera su propio tope."""
+
+    def __init__(self, amount: str, max_balance: str):
+        super().__init__(
+            f"El monto {amount} supera el tope {max_balance} del apartado; "
+            f"crea el apartado dentro del tope y deposita el resto después"
+        )
+
+
+class InvalidOverflowTargetError(BusinessRuleError):
+    """Destino de desbordamiento inválido."""
+
+    def __init__(self, reason: str):
+        super().__init__(f"Destino de desbordamiento inválido: {reason}")
+
+
+class FixedTermCapNotAllowedError(BusinessRuleError):
+    """Tope y desbordamiento no aplican a apartados a plazo fijo."""
+
+    def __init__(self):
+        super().__init__(
+            "Un apartado a plazo fijo no admite tope ni desbordamiento: "
+            "su monto queda fijo hasta el vencimiento"
+        )
+
+
+class ProviderLinkRequiredError(BusinessRuleError):
+    """Hay una cuenta con el correo del proveedor, pero ese buzón no prueba que sea del mismo
+    dueño: hay que entrar con el método de siempre y vincular el proveedor desde ajustes."""
+
+    def __init__(self, provider: str, login_methods: list[str]):
+        self.provider = provider
+        self.login_methods = login_methods
+        super().__init__(
+            f"Ya existe una cuenta con ese correo; inicia sesión con "
+            f"{', '.join(login_methods) or 'tu método actual'} y vincula {provider} "
+            "desde ajustes",
+            details=[
+                {
+                    "loc": ["account", "login_methods"],
+                    "type": "LOGIN_METHODS",
+                    "input": login_methods,
+                }
+            ],
+        )
+
+
+class ProviderAccountConflictError(BusinessRuleError):
+    """La cuenta de Lunance ya tiene vinculada otra cuenta de ese proveedor."""
+
+    def __init__(self, provider: str):
+        self.provider = provider
+        super().__init__(f"La cuenta ya está vinculada a otra cuenta de {provider}")
+
+
+class ProviderAlreadyLinkedError(BusinessRuleError):
+    """Esa cuenta de Google/Apple ya está vinculada a otra cuenta de Lunance."""
+
+    def __init__(self, provider: str):
+        self.provider = provider
+        super().__init__(f"Esa cuenta de {provider} ya está vinculada a otro usuario")
+
+
+class LastLoginMethodError(BusinessRuleError):
+    """Desvincular dejaría la cuenta sin ninguna forma de entrar."""
+
+    def __init__(self):
+        super().__init__("No puedes quitar el único método de acceso de tu cuenta")
+
+
+class RecentLoginRequiredError(BusinessRuleError):
+    """Vincular Google o Apple pide confirmar que quien tiene la sesión es el dueño: la
+    contraseña actual o, en cuentas sin contraseña, un inicio de sesión reciente."""
+
+    def __init__(self):
+        super().__init__("Confirma tu identidad para vincular la cuenta")
+
+
+class PasswordNotSetError(BusinessRuleError):
+    """La cuenta (creada con Google o Apple) no tiene contraseña que cambiar: se crea una
+    con "Olvidé mi contraseña", que además prueba que el correo es suyo."""
+
+    def __init__(self):
+        super().__init__("La cuenta no tiene contraseña")
+
+
+class MarketBriefNotFoundError(NotFoundError):
+    """Brief de mercado no encontrado."""
+
+    def __init__(self, brief_id: str | None = None):
+        if brief_id is None:
+            super().__init__("No hay briefs de mercado guardados")
+        else:
+            super().__init__(f"Brief con ID {brief_id} no encontrado")

@@ -17,100 +17,958 @@
         "meta": {
           "name": "Auth",
           "seq": 2
-        }
+        },
+        "docs": "Variables del entorno: EMAIL, PASSWORD, DEVICE_ID (UUID fijo), CLIENT (ios/1.0.0 para recibir el refresh en el body). Login, Refresh y los de Google/Apple guardan AUTH_TOKEN y REFRESH_TOKEN solos."
       },
       "items": [
         {
-          "type": "http",
-          "name": "Logout",
-          "filename": "Logout.bru",
+          "type": "folder",
+          "name": "1 Correo y contraseña",
+          "filename": "1 Correo y contraseña",
           "seq": 1,
-          "settings": {},
-          "tags": [],
           "examples": [],
-          "request": {
-            "url": "http://{{URL_HOST}}/api/v2/auth/logout",
-            "method": "POST",
-            "headers": [
-              {
-                "name": "Content-Type",
-                "value": "application/json",
-                "enabled": true
-              },
-              {
-                "name": "Authorization",
-                "value": "{{AUTH_TYPE}} {{AUTH_TOKEN}}",
-                "enabled": true
-              },
-              {
-                "name": "Accept-Language",
-                "value": "{{LANG}}",
-                "enabled": true
+          "root": {
+            "request": {
+              "auth": {
+                "mode": "inherit"
               }
-            ],
-            "params": [],
-            "body": {
-              "mode": "json",
-              "json": "{\n  \"refresh_token\":\"68687\"\n}",
-              "formUrlEncoded": [],
-              "multipartForm": [],
-              "file": []
             },
-            "script": {},
-            "vars": {},
-            "assertions": [],
-            "tests": "",
-            "docs": "",
-            "auth": {
-              "mode": "inherit"
+            "meta": {
+              "name": "1 Correo y contraseña",
+              "seq": 1
+            },
+            "docs": ""
+          },
+          "items": [
+            {
+              "type": "http",
+              "name": "Register",
+              "filename": "Register.bru",
+              "seq": 1,
+              "settings": {},
+              "tags": [],
+              "examples": [],
+              "request": {
+                "url": "http://{{URL_HOST}}/api/v2/auth/register",
+                "method": "POST",
+                "headers": [
+                  {
+                    "name": "Content-Type",
+                    "value": "application/json",
+                    "enabled": true
+                  },
+                  {
+                    "name": "Accept-Language",
+                    "value": "{{LANG}}",
+                    "enabled": true
+                  },
+                  {
+                    "name": "X-Lunance-Client",
+                    "value": "{{CLIENT}}",
+                    "enabled": true
+                  }
+                ],
+                "params": [],
+                "body": {
+                  "mode": "json",
+                  "json": "{\n  \"email\": \"{{EMAIL}}\",\n  \"username\": \"\",\n  \"password\": \"{{PASSWORD}}\"\n}",
+                  "formUrlEncoded": [],
+                  "multipartForm": [],
+                  "file": []
+                },
+                "script": {},
+                "vars": {},
+                "assertions": [],
+                "tests": "",
+                "docs": "202 siempre (salvo username ocupado → 409). Llega un correo con /verify-email?token=… (en local, Mailpit: http://127.0.0.1:8025). Copia el token a VERIFY_TOKEN.",
+                "auth": {
+                  "mode": "inherit"
+                }
+              }
+            },
+            {
+              "type": "http",
+              "name": "Verify Email",
+              "filename": "Verify Email.bru",
+              "seq": 2,
+              "settings": {},
+              "tags": [],
+              "examples": [],
+              "request": {
+                "url": "http://{{URL_HOST}}/api/v2/auth/email/verify",
+                "method": "POST",
+                "headers": [
+                  {
+                    "name": "Content-Type",
+                    "value": "application/json",
+                    "enabled": true
+                  },
+                  {
+                    "name": "Accept-Language",
+                    "value": "{{LANG}}",
+                    "enabled": true
+                  },
+                  {
+                    "name": "X-Lunance-Client",
+                    "value": "{{CLIENT}}",
+                    "enabled": true
+                  }
+                ],
+                "params": [],
+                "body": {
+                  "mode": "json",
+                  "json": "{\n  \"token\": \"{{VERIFY_TOKEN}}\"\n}",
+                  "formUrlEncoded": [],
+                  "multipartForm": [],
+                  "file": []
+                },
+                "script": {},
+                "vars": {},
+                "assertions": [],
+                "tests": "",
+                "docs": "Crea la cuenta. No abre sesión.",
+                "auth": {
+                  "mode": "inherit"
+                }
+              }
+            },
+            {
+              "type": "http",
+              "name": "Resend Verification",
+              "filename": "Resend Verification.bru",
+              "seq": 3,
+              "settings": {},
+              "tags": [],
+              "examples": [],
+              "request": {
+                "url": "http://{{URL_HOST}}/api/v2/auth/email/verify/resend",
+                "method": "POST",
+                "headers": [
+                  {
+                    "name": "Content-Type",
+                    "value": "application/json",
+                    "enabled": true
+                  },
+                  {
+                    "name": "Accept-Language",
+                    "value": "{{LANG}}",
+                    "enabled": true
+                  },
+                  {
+                    "name": "X-Lunance-Client",
+                    "value": "{{CLIENT}}",
+                    "enabled": true
+                  }
+                ],
+                "params": [],
+                "body": {
+                  "mode": "json",
+                  "json": "{\n  \"email\": \"{{EMAIL}}\"\n}",
+                  "formUrlEncoded": [],
+                  "multipartForm": [],
+                  "file": []
+                },
+                "script": {},
+                "vars": {},
+                "assertions": [],
+                "tests": "",
+                "docs": "Siempre 202.",
+                "auth": {
+                  "mode": "inherit"
+                }
+              }
+            },
+            {
+              "type": "http",
+              "name": "Login",
+              "filename": "Login.bru",
+              "seq": 4,
+              "settings": {},
+              "tags": [],
+              "examples": [],
+              "request": {
+                "url": "http://{{URL_HOST}}/api/v2/auth/login",
+                "method": "POST",
+                "headers": [
+                  {
+                    "name": "Content-Type",
+                    "value": "application/json",
+                    "enabled": true
+                  },
+                  {
+                    "name": "Accept-Language",
+                    "value": "{{LANG}}",
+                    "enabled": true
+                  },
+                  {
+                    "name": "X-Lunance-Device",
+                    "value": "{{DEVICE_ID}}",
+                    "enabled": true
+                  },
+                  {
+                    "name": "X-Lunance-Client",
+                    "value": "{{CLIENT}}",
+                    "enabled": true
+                  }
+                ],
+                "params": [],
+                "body": {
+                  "mode": "json",
+                  "json": "{\n  \"email\": \"{{EMAIL}}\",\n  \"password\": \"{{PASSWORD}}\",\n  \"device_name\": \"Bruno\"\n}",
+                  "formUrlEncoded": [],
+                  "multipartForm": [],
+                  "file": []
+                },
+                "script": {
+                  "res": "// Guarda los tokens para el resto de la colección\nif (res.status === 200) {\n  bru.setEnvVar(\"AUTH_TOKEN\", res.body.access_token);\n  if (res.body.refresh_token) bru.setEnvVar(\"REFRESH_TOKEN\", res.body.refresh_token);\n}"
+                },
+                "vars": {},
+                "assertions": [],
+                "tests": "",
+                "docs": "Guarda AUTH_TOKEN y REFRESH_TOKEN. Con CLIENT=web/… el refresh llega en cookie en lugar del body.",
+                "auth": {
+                  "mode": "inherit"
+                }
+              }
+            },
+            {
+              "type": "http",
+              "name": "Forgot Password",
+              "filename": "Forgot Password.bru",
+              "seq": 5,
+              "settings": {},
+              "tags": [],
+              "examples": [],
+              "request": {
+                "url": "http://{{URL_HOST}}/api/v2/auth/password/forgot",
+                "method": "POST",
+                "headers": [
+                  {
+                    "name": "Content-Type",
+                    "value": "application/json",
+                    "enabled": true
+                  },
+                  {
+                    "name": "Accept-Language",
+                    "value": "{{LANG}}",
+                    "enabled": true
+                  },
+                  {
+                    "name": "X-Lunance-Client",
+                    "value": "{{CLIENT}}",
+                    "enabled": true
+                  }
+                ],
+                "params": [],
+                "body": {
+                  "mode": "json",
+                  "json": "{\n  \"email\": \"{{EMAIL}}\"\n}",
+                  "formUrlEncoded": [],
+                  "multipartForm": [],
+                  "file": []
+                },
+                "script": {},
+                "vars": {},
+                "assertions": [],
+                "tests": "",
+                "docs": "Siempre 204. Copia el token del correo a RESET_TOKEN.",
+                "auth": {
+                  "mode": "inherit"
+                }
+              }
+            },
+            {
+              "type": "http",
+              "name": "Reset Password",
+              "filename": "Reset Password.bru",
+              "seq": 6,
+              "settings": {},
+              "tags": [],
+              "examples": [],
+              "request": {
+                "url": "http://{{URL_HOST}}/api/v2/auth/password/reset",
+                "method": "POST",
+                "headers": [
+                  {
+                    "name": "Content-Type",
+                    "value": "application/json",
+                    "enabled": true
+                  },
+                  {
+                    "name": "Accept-Language",
+                    "value": "{{LANG}}",
+                    "enabled": true
+                  },
+                  {
+                    "name": "X-Lunance-Client",
+                    "value": "{{CLIENT}}",
+                    "enabled": true
+                  }
+                ],
+                "params": [],
+                "body": {
+                  "mode": "json",
+                  "json": "{\n  \"token\": \"{{RESET_TOKEN}}\",\n  \"password\": \"OtraClave456!\"\n}",
+                  "formUrlEncoded": [],
+                  "multipartForm": [],
+                  "file": []
+                },
+                "script": {},
+                "vars": {},
+                "assertions": [],
+                "tests": "",
+                "docs": "204; cierra todas las sesiones.",
+                "auth": {
+                  "mode": "inherit"
+                }
+              }
+            },
+            {
+              "type": "http",
+              "name": "Change Password",
+              "filename": "Change Password.bru",
+              "seq": 7,
+              "settings": {},
+              "tags": [],
+              "examples": [],
+              "request": {
+                "url": "http://{{URL_HOST}}/api/v2/auth/password/change",
+                "method": "POST",
+                "headers": [
+                  {
+                    "name": "Content-Type",
+                    "value": "application/json",
+                    "enabled": true
+                  },
+                  {
+                    "name": "Accept-Language",
+                    "value": "{{LANG}}",
+                    "enabled": true
+                  },
+                  {
+                    "name": "Authorization",
+                    "value": "{{AUTH_TYPE}} {{AUTH_TOKEN}}",
+                    "enabled": true
+                  },
+                  {
+                    "name": "X-Lunance-Client",
+                    "value": "{{CLIENT}}",
+                    "enabled": true
+                  }
+                ],
+                "params": [],
+                "body": {
+                  "mode": "json",
+                  "json": "{\n  \"current_password\": \"{{PASSWORD}}\",\n  \"new_password\": \"OtraClave456!\"\n}",
+                  "formUrlEncoded": [],
+                  "multipartForm": [],
+                  "file": []
+                },
+                "script": {},
+                "vars": {},
+                "assertions": [],
+                "tests": "",
+                "docs": "204; cierra las demás sesiones y conserva esta.",
+                "auth": {
+                  "mode": "inherit"
+                }
+              }
             }
-          }
+          ]
         },
         {
-          "type": "http",
-          "name": "Me",
-          "filename": "Me.bru",
-          "seq": 8,
-          "settings": {},
-          "tags": [],
+          "type": "folder",
+          "name": "2 Sesión",
+          "filename": "2 Sesión",
+          "seq": 2,
           "examples": [],
-          "request": {
-            "url": "http://{{URL_HOST}}/api/v2/auth/me",
-            "method": "GET",
-            "headers": [
-              {
-                "name": "Content-Type",
-                "value": "application/json",
-                "enabled": true
-              },
-              {
-                "name": "Authorization",
-                "value": "{{AUTH_TYPE}} {{AUTH_TOKEN}}",
-                "enabled": true
-              },
-              {
-                "name": "Accept-Language",
-                "value": "{{LANG}}",
-                "enabled": true
+          "root": {
+            "request": {
+              "auth": {
+                "mode": "inherit"
               }
-            ],
-            "params": [],
-            "body": {
-              "mode": "json",
-              "json": "",
-              "formUrlEncoded": [],
-              "multipartForm": [],
-              "file": []
             },
-            "script": {},
-            "vars": {},
-            "assertions": [],
-            "tests": "",
-            "docs": "",
-            "auth": {
-              "mode": "inherit"
+            "meta": {
+              "name": "2 Sesión",
+              "seq": 2
+            },
+            "docs": ""
+          },
+          "items": [
+            {
+              "type": "http",
+              "name": "Me",
+              "filename": "Me.bru",
+              "seq": 1,
+              "settings": {},
+              "tags": [],
+              "examples": [],
+              "request": {
+                "url": "http://{{URL_HOST}}/api/v2/auth/me",
+                "method": "GET",
+                "headers": [
+                  {
+                    "name": "Content-Type",
+                    "value": "application/json",
+                    "enabled": true
+                  },
+                  {
+                    "name": "Accept-Language",
+                    "value": "{{LANG}}",
+                    "enabled": true
+                  },
+                  {
+                    "name": "Authorization",
+                    "value": "{{AUTH_TYPE}} {{AUTH_TOKEN}}",
+                    "enabled": true
+                  }
+                ],
+                "params": [],
+                "body": {
+                  "mode": "none",
+                  "json": "",
+                  "formUrlEncoded": [],
+                  "multipartForm": [],
+                  "file": []
+                },
+                "script": {},
+                "vars": {},
+                "assertions": [],
+                "tests": "",
+                "docs": "Incluye email, email_verified y login_methods.",
+                "auth": {
+                  "mode": "inherit"
+                }
+              }
+            },
+            {
+              "type": "http",
+              "name": "Update Me",
+              "filename": "Update Me.bru",
+              "seq": 2,
+              "settings": {},
+              "tags": [],
+              "examples": [],
+              "request": {
+                "url": "http://{{URL_HOST}}/api/v2/auth/me",
+                "method": "PATCH",
+                "headers": [
+                  {
+                    "name": "Content-Type",
+                    "value": "application/json",
+                    "enabled": true
+                  },
+                  {
+                    "name": "Accept-Language",
+                    "value": "{{LANG}}",
+                    "enabled": true
+                  },
+                  {
+                    "name": "Authorization",
+                    "value": "{{AUTH_TYPE}} {{AUTH_TOKEN}}",
+                    "enabled": true
+                  },
+                  {
+                    "name": "X-Lunance-Client",
+                    "value": "{{CLIENT}}",
+                    "enabled": true
+                  }
+                ],
+                "params": [],
+                "body": {
+                  "mode": "json",
+                  "json": "{\n  \"username\": \"nuevo_username\"\n}",
+                  "formUrlEncoded": [],
+                  "multipartForm": [],
+                  "file": []
+                },
+                "script": {},
+                "vars": {},
+                "assertions": [],
+                "tests": "",
+                "docs": "Cambia el username.",
+                "auth": {
+                  "mode": "inherit"
+                }
+              }
+            },
+            {
+              "type": "http",
+              "name": "Refresh",
+              "filename": "Refresh.bru",
+              "seq": 3,
+              "settings": {},
+              "tags": [],
+              "examples": [],
+              "request": {
+                "url": "http://{{URL_HOST}}/api/v2/auth/refresh",
+                "method": "POST",
+                "headers": [
+                  {
+                    "name": "Content-Type",
+                    "value": "application/json",
+                    "enabled": true
+                  },
+                  {
+                    "name": "Accept-Language",
+                    "value": "{{LANG}}",
+                    "enabled": true
+                  },
+                  {
+                    "name": "X-Lunance-Device",
+                    "value": "{{DEVICE_ID}}",
+                    "enabled": true
+                  },
+                  {
+                    "name": "X-Lunance-Client",
+                    "value": "{{CLIENT}}",
+                    "enabled": true
+                  }
+                ],
+                "params": [],
+                "body": {
+                  "mode": "json",
+                  "json": "{\n  \"refresh_token\": \"{{REFRESH_TOKEN}}\"\n}",
+                  "formUrlEncoded": [],
+                  "multipartForm": [],
+                  "file": []
+                },
+                "script": {
+                  "res": "// Guarda los tokens para el resto de la colección\nif (res.status === 200) {\n  bru.setEnvVar(\"AUTH_TOKEN\", res.body.access_token);\n  if (res.body.refresh_token) bru.setEnvVar(\"REFRESH_TOKEN\", res.body.refresh_token);\n}"
+                },
+                "vars": {},
+                "assertions": [],
+                "tests": "",
+                "docs": "Mismo X-Lunance-Device que el login. En web no se manda body (usa la cookie).",
+                "auth": {
+                  "mode": "inherit"
+                }
+              }
+            },
+            {
+              "type": "http",
+              "name": "Sessions",
+              "filename": "Sessions.bru",
+              "seq": 4,
+              "settings": {},
+              "tags": [],
+              "examples": [],
+              "request": {
+                "url": "http://{{URL_HOST}}/api/v2/auth/sessions",
+                "method": "GET",
+                "headers": [
+                  {
+                    "name": "Content-Type",
+                    "value": "application/json",
+                    "enabled": true
+                  },
+                  {
+                    "name": "Accept-Language",
+                    "value": "{{LANG}}",
+                    "enabled": true
+                  },
+                  {
+                    "name": "Authorization",
+                    "value": "{{AUTH_TYPE}} {{AUTH_TOKEN}}",
+                    "enabled": true
+                  }
+                ],
+                "params": [],
+                "body": {
+                  "mode": "none",
+                  "json": "",
+                  "formUrlEncoded": [],
+                  "multipartForm": [],
+                  "file": []
+                },
+                "script": {},
+                "vars": {},
+                "assertions": [],
+                "tests": "",
+                "docs": "Sesiones abiertas; is_current marca la actual. Copia un uuid a SESSION_UUID.",
+                "auth": {
+                  "mode": "inherit"
+                }
+              }
+            },
+            {
+              "type": "http",
+              "name": "Revoke Session",
+              "filename": "Revoke Session.bru",
+              "seq": 5,
+              "settings": {},
+              "tags": [],
+              "examples": [],
+              "request": {
+                "url": "http://{{URL_HOST}}/api/v2/auth/sessions/{{SESSION_UUID}}",
+                "method": "DELETE",
+                "headers": [
+                  {
+                    "name": "Content-Type",
+                    "value": "application/json",
+                    "enabled": true
+                  },
+                  {
+                    "name": "Accept-Language",
+                    "value": "{{LANG}}",
+                    "enabled": true
+                  },
+                  {
+                    "name": "Authorization",
+                    "value": "{{AUTH_TYPE}} {{AUTH_TOKEN}}",
+                    "enabled": true
+                  },
+                  {
+                    "name": "X-Lunance-Client",
+                    "value": "{{CLIENT}}",
+                    "enabled": true
+                  }
+                ],
+                "params": [],
+                "body": {
+                  "mode": "none",
+                  "json": "",
+                  "formUrlEncoded": [],
+                  "multipartForm": [],
+                  "file": []
+                },
+                "script": {},
+                "vars": {},
+                "assertions": [],
+                "tests": "",
+                "docs": "204; cierra esa sesión al instante.",
+                "auth": {
+                  "mode": "inherit"
+                }
+              }
+            },
+            {
+              "type": "http",
+              "name": "Logout",
+              "filename": "Logout.bru",
+              "seq": 6,
+              "settings": {},
+              "tags": [],
+              "examples": [],
+              "request": {
+                "url": "http://{{URL_HOST}}/api/v2/auth/logout",
+                "method": "POST",
+                "headers": [
+                  {
+                    "name": "Content-Type",
+                    "value": "application/json",
+                    "enabled": true
+                  },
+                  {
+                    "name": "Accept-Language",
+                    "value": "{{LANG}}",
+                    "enabled": true
+                  },
+                  {
+                    "name": "X-Lunance-Client",
+                    "value": "{{CLIENT}}",
+                    "enabled": true
+                  }
+                ],
+                "params": [],
+                "body": {
+                  "mode": "json",
+                  "json": "{\n  \"refresh_token\": \"{{REFRESH_TOKEN}}\",\n  \"all_devices\": false\n}",
+                  "formUrlEncoded": [],
+                  "multipartForm": [],
+                  "file": []
+                },
+                "script": {},
+                "vars": {},
+                "assertions": [],
+                "tests": "",
+                "docs": "all_devices: true cierra todas.",
+                "auth": {
+                  "mode": "inherit"
+                }
+              }
             }
-          }
+          ]
+        },
+        {
+          "type": "folder",
+          "name": "3 Google y Apple",
+          "filename": "3 Google y Apple",
+          "seq": 3,
+          "examples": [],
+          "root": {
+            "request": {
+              "auth": {
+                "mode": "inherit"
+              }
+            },
+            "meta": {
+              "name": "3 Google y Apple",
+              "seq": 3
+            },
+            "docs": ""
+          },
+          "items": [
+            {
+              "type": "http",
+              "name": "Google Sign In",
+              "filename": "Google Sign In.bru",
+              "seq": 1,
+              "settings": {},
+              "tags": [],
+              "examples": [],
+              "request": {
+                "url": "http://{{URL_HOST}}/api/v2/auth/google",
+                "method": "POST",
+                "headers": [
+                  {
+                    "name": "Content-Type",
+                    "value": "application/json",
+                    "enabled": true
+                  },
+                  {
+                    "name": "Accept-Language",
+                    "value": "{{LANG}}",
+                    "enabled": true
+                  },
+                  {
+                    "name": "X-Lunance-Device",
+                    "value": "{{DEVICE_ID}}",
+                    "enabled": true
+                  },
+                  {
+                    "name": "X-Lunance-Client",
+                    "value": "{{CLIENT}}",
+                    "enabled": true
+                  }
+                ],
+                "params": [],
+                "body": {
+                  "mode": "json",
+                  "json": "{\n  \"id_token\": \"{{GOOGLE_ID_TOKEN}}\",\n  \"device_name\": \"Bruno\"\n}",
+                  "formUrlEncoded": [],
+                  "multipartForm": [],
+                  "file": []
+                },
+                "script": {
+                  "res": "// Guarda los tokens para el resto de la colección\nif (res.status === 200) {\n  bru.setEnvVar(\"AUTH_TOKEN\", res.body.access_token);\n  if (res.body.refresh_token) bru.setEnvVar(\"REFRESH_TOKEN\", res.body.refresh_token);\n}"
+                },
+                "vars": {},
+                "assertions": [],
+                "tests": "",
+                "docs": "id_token del SDK de Google (o de OAuth Playground con scopes 'openid email profile'). Cada token sirve una vez.",
+                "auth": {
+                  "mode": "inherit"
+                }
+              }
+            },
+            {
+              "type": "http",
+              "name": "Apple Sign In",
+              "filename": "Apple Sign In.bru",
+              "seq": 2,
+              "settings": {},
+              "tags": [],
+              "examples": [],
+              "request": {
+                "url": "http://{{URL_HOST}}/api/v2/auth/apple",
+                "method": "POST",
+                "headers": [
+                  {
+                    "name": "Content-Type",
+                    "value": "application/json",
+                    "enabled": true
+                  },
+                  {
+                    "name": "Accept-Language",
+                    "value": "{{LANG}}",
+                    "enabled": true
+                  },
+                  {
+                    "name": "X-Lunance-Device",
+                    "value": "{{DEVICE_ID}}",
+                    "enabled": true
+                  },
+                  {
+                    "name": "X-Lunance-Client",
+                    "value": "{{CLIENT}}",
+                    "enabled": true
+                  }
+                ],
+                "params": [],
+                "body": {
+                  "mode": "json",
+                  "json": "{\n  \"id_token\": \"{{APPLE_ID_TOKEN}}\",\n  \"authorization_code\": \"\",\n  \"nonce\": \"\",\n  \"name\": \"\"\n}",
+                  "formUrlEncoded": [],
+                  "multipartForm": [],
+                  "file": []
+                },
+                "script": {
+                  "res": "// Guarda los tokens para el resto de la colección\nif (res.status === 200) {\n  bru.setEnvVar(\"AUTH_TOKEN\", res.body.access_token);\n  if (res.body.refresh_token) bru.setEnvVar(\"REFRESH_TOKEN\", res.body.refresh_token);\n}"
+                },
+                "vars": {},
+                "assertions": [],
+                "tests": "",
+                "docs": "identityToken y authorizationCode de Sign in with Apple. name solo la primera vez.",
+                "auth": {
+                  "mode": "inherit"
+                }
+              }
+            },
+            {
+              "type": "http",
+              "name": "Link Google",
+              "filename": "Link Google.bru",
+              "seq": 3,
+              "settings": {},
+              "tags": [],
+              "examples": [],
+              "request": {
+                "url": "http://{{URL_HOST}}/api/v2/auth/providers/google",
+                "method": "POST",
+                "headers": [
+                  {
+                    "name": "Content-Type",
+                    "value": "application/json",
+                    "enabled": true
+                  },
+                  {
+                    "name": "Accept-Language",
+                    "value": "{{LANG}}",
+                    "enabled": true
+                  },
+                  {
+                    "name": "Authorization",
+                    "value": "{{AUTH_TYPE}} {{AUTH_TOKEN}}",
+                    "enabled": true
+                  },
+                  {
+                    "name": "X-Lunance-Client",
+                    "value": "{{CLIENT}}",
+                    "enabled": true
+                  }
+                ],
+                "params": [],
+                "body": {
+                  "mode": "json",
+                  "json": "{\n  \"id_token\": \"{{GOOGLE_ID_TOKEN}}\",\n  \"current_password\": \"{{PASSWORD}}\"\n}",
+                  "formUrlEncoded": [],
+                  "multipartForm": [],
+                  "file": []
+                },
+                "script": {},
+                "vars": {},
+                "assertions": [],
+                "tests": "",
+                "docs": "Vincula desde una sesión iniciada → {login_methods}. Con contraseña en la cuenta, current_password es obligatorio; sin contraseña, quita el campo y vincula en los 10 minutos siguientes al login (si no, 403 AUTH_REAUTH_REQUIRED).",
+                "auth": {
+                  "mode": "inherit"
+                }
+              }
+            },
+            {
+              "type": "http",
+              "name": "Link Apple",
+              "filename": "Link Apple.bru",
+              "seq": 4,
+              "settings": {},
+              "tags": [],
+              "examples": [],
+              "request": {
+                "url": "http://{{URL_HOST}}/api/v2/auth/providers/apple",
+                "method": "POST",
+                "headers": [
+                  {
+                    "name": "Content-Type",
+                    "value": "application/json",
+                    "enabled": true
+                  },
+                  {
+                    "name": "Accept-Language",
+                    "value": "{{LANG}}",
+                    "enabled": true
+                  },
+                  {
+                    "name": "Authorization",
+                    "value": "{{AUTH_TYPE}} {{AUTH_TOKEN}}",
+                    "enabled": true
+                  },
+                  {
+                    "name": "X-Lunance-Client",
+                    "value": "{{CLIENT}}",
+                    "enabled": true
+                  }
+                ],
+                "params": [],
+                "body": {
+                  "mode": "json",
+                  "json": "{\n  \"id_token\": \"{{APPLE_ID_TOKEN}}\",\n  \"authorization_code\": \"\",\n  \"current_password\": \"{{PASSWORD}}\"\n}",
+                  "formUrlEncoded": [],
+                  "multipartForm": [],
+                  "file": []
+                },
+                "script": {},
+                "vars": {},
+                "assertions": [],
+                "tests": "",
+                "docs": "Igual que Link Google: current_password si la cuenta tiene contraseña; si no, un login de hace menos de 10 minutos.",
+                "auth": {
+                  "mode": "inherit"
+                }
+              }
+            },
+            {
+              "type": "http",
+              "name": "Unlink Provider",
+              "filename": "Unlink Provider.bru",
+              "seq": 5,
+              "settings": {},
+              "tags": [],
+              "examples": [],
+              "request": {
+                "url": "http://{{URL_HOST}}/api/v2/auth/providers/google",
+                "method": "DELETE",
+                "headers": [
+                  {
+                    "name": "Content-Type",
+                    "value": "application/json",
+                    "enabled": true
+                  },
+                  {
+                    "name": "Accept-Language",
+                    "value": "{{LANG}}",
+                    "enabled": true
+                  },
+                  {
+                    "name": "Authorization",
+                    "value": "{{AUTH_TYPE}} {{AUTH_TOKEN}}",
+                    "enabled": true
+                  },
+                  {
+                    "name": "X-Lunance-Client",
+                    "value": "{{CLIENT}}",
+                    "enabled": true
+                  }
+                ],
+                "params": [],
+                "body": {
+                  "mode": "none",
+                  "json": "",
+                  "formUrlEncoded": [],
+                  "multipartForm": [],
+                  "file": []
+                },
+                "script": {},
+                "vars": {},
+                "assertions": [],
+                "tests": "",
+                "docs": "google o apple. 409 AUTH_LAST_LOGIN_METHOD si es el único método.",
+                "auth": {
+                  "mode": "inherit"
+                }
+              }
+            }
+          ]
         }
       ]
     },
@@ -248,6 +1106,11 @@
                 "name": "Accept-Language",
                 "value": "{{LANG}}",
                 "enabled": true
+              },
+              {
+                "name": "Idempotency-Key",
+                "value": "{{$randomUUID}}",
+                "enabled": true
               }
             ],
             "params": [],
@@ -292,6 +1155,11 @@
               {
                 "name": "Accept-Language",
                 "value": "{{LANG}}",
+                "enabled": true
+              },
+              {
+                "name": "Idempotency-Key",
+                "value": "{{$randomUUID}}",
                 "enabled": true
               }
             ],
@@ -338,12 +1206,17 @@
                 "name": "Accept-Language",
                 "value": "{{LANG}}",
                 "enabled": true
+              },
+              {
+                "name": "Idempotency-Key",
+                "value": "{{$randomUUID}}",
+                "enabled": true
               }
             ],
             "params": [],
             "body": {
               "mode": "json",
-              "json": "{\n  \"name\": \"Dios proveera\",\n  \"bank\": \"BBVA\",\n  \"current_balance\": 77000.50\n}",
+              "json": "{\n  \"name\": \"Dios proveera\",\n  \"bank_id\": 1,\n  \"current_balance\": 77000.50\n}",
               "formUrlEncoded": [],
               "multipartForm": [],
               "file": []
@@ -402,12 +1275,17 @@
                     "name": "Accept-Language",
                     "value": "{{LANG}}",
                     "enabled": true
+                  },
+                  {
+                    "name": "Idempotency-Key",
+                    "value": "{{$randomUUID}}",
+                    "enabled": true
                   }
                 ],
                 "params": [],
                 "body": {
                   "mode": "json",
-                  "json": "{\n  \"name\": \"Fondo de Inversión Crecimiento\",\n  \"account_type\": \"SAVINGS\",\n  \"bank\": \"Scotiabank\",\n  \"initial_balance\": \"125000.00\",\n  \"currency\": \"MXN\",\n  \"is_active\": true\n}",
+                  "json": "{\n  \"name\": \"Fondo de Inversión Crecimiento\",\n  \"account_type\": \"SAVINGS\",\n  \"bank_id\": 6,\n  \"initial_balance\": \"125000.00\",\n  \"currency\": \"MXN\",\n  \"is_active\": true\n}",
                   "formUrlEncoded": [],
                   "multipartForm": [],
                   "file": []
@@ -448,12 +1326,17 @@
                     "name": "Accept-Language",
                     "value": "{{LANG}}",
                     "enabled": true
+                  },
+                  {
+                    "name": "Idempotency-Key",
+                    "value": "{{$randomUUID}}",
+                    "enabled": true
                   }
                 ],
                 "params": [],
                 "body": {
                   "mode": "json",
-                  "json": "{\n  \"name\": \"Fondo de Inversión Crecimiento\",\n  \"account_type\": \"CREDIT_CARD\",\n  \"bank\": \"Scotiabank\",\n  \"initial_balance\": \"125000.00\",\n  \"currency\": \"MXN\",\n  \"is_active\": true,\n  \"credit_card_settings\": {\n    \"billing_cycle_day\": 15,\n    \"payment_due_day\": 5,\n    \"credit_limit\": 50000.00,\n    \"minimum_payment_percentage\": 5.0\n  }\n}",
+                  "json": "{\n  \"name\": \"Fondo de Inversión Crecimiento\",\n  \"account_type\": \"CREDIT_CARD\",\n  \"bank_id\": 6,\n  \"initial_balance\": \"125000.00\",\n  \"currency\": \"MXN\",\n  \"is_active\": true,\n  \"credit_card_settings\": {\n    \"billing_cycle_day\": 15,\n    \"payment_due_day\": 5,\n    \"credit_limit\": 50000.00,\n    \"minimum_payment_percentage\": 5.0\n  }\n}",
                   "formUrlEncoded": [],
                   "multipartForm": [],
                   "file": []
@@ -494,12 +1377,17 @@
                     "name": "Accept-Language",
                     "value": "{{LANG}}",
                     "enabled": true
+                  },
+                  {
+                    "name": "Idempotency-Key",
+                    "value": "{{$randomUUID}}",
+                    "enabled": true
                   }
                 ],
                 "params": [],
                 "body": {
                   "mode": "json",
-                  "json": "{\n  \"name\": \"Fondo de Inversión Crecimiento\",\n  \"account_type\": \"INVESTMENT\",\n  \"bank\": \"Scotiabank\",\n  \"initial_balance\": \"125000.00\",\n  \"currency\": \"MXN\",\n  \"is_active\": true,\n  \"investment_settings\": {\n    \"investment_type\": \"fixed_term\",\n    \"interest_rate\": 7.5,\n    \"lock_period_end_date\": \"2027-01-01\",\n    \"maturity_date\": \"2027-01-01\",\n    \"early_withdrawal_penalty\": 2.0\n  }\n}",
+                  "json": "{\n  \"name\": \"Fondo de Inversión Crecimiento\",\n  \"account_type\": \"INVESTMENT\",\n  \"bank_id\": 6,\n  \"initial_balance\": \"125000.00\",\n  \"currency\": \"MXN\",\n  \"is_active\": true\n}",
                   "formUrlEncoded": [],
                   "multipartForm": [],
                   "file": []
@@ -509,6 +1397,57 @@
                 "assertions": [],
                 "tests": "",
                 "docs": "",
+                "auth": {
+                  "mode": "inherit"
+                }
+              }
+            },
+            {
+              "type": "http",
+              "name": "Dollar_Account",
+              "filename": "Simple_Account.bru",
+              "seq": 4,
+              "settings": {},
+              "tags": [],
+              "examples": [],
+              "request": {
+                "url": "http://{{URL_HOST}}/api/v2/account",
+                "method": "POST",
+                "headers": [
+                  {
+                    "name": "Content-Type",
+                    "value": "application/json",
+                    "enabled": true
+                  },
+                  {
+                    "name": "Authorization",
+                    "value": "{{AUTH_TYPE}} {{AUTH_TOKEN}}",
+                    "enabled": true
+                  },
+                  {
+                    "name": "Accept-Language",
+                    "value": "{{LANG}}",
+                    "enabled": true
+                  },
+                  {
+                    "name": "Idempotency-Key",
+                    "value": "{{$randomUUID}}",
+                    "enabled": true
+                  }
+                ],
+                "params": [],
+                "body": {
+                  "mode": "json",
+                  "json": "{\n  \"name\": \"Cuenta en dólares\",\n  \"account_type\": \"SAVINGS\",\n  \"bank_id\": 1,\n  \"initial_balance\": \"1000.00\",\n  \"currency\": \"USD\"\n}",
+                  "formUrlEncoded": [],
+                  "multipartForm": [],
+                  "file": []
+                },
+                "script": {},
+                "vars": {},
+                "assertions": [],
+                "tests": "",
+                "docs": "Cuenta en USD (también vale EUR). Sus movimientos, transferencias y apartados quedan en esa moneda; transferir a una cuenta de otra moneda da 409 TRANSFER_CURRENCY_MISMATCH.",
                 "auth": {
                   "mode": "inherit"
                 }
@@ -656,168 +1595,6 @@
     },
     {
       "type": "folder",
-      "name": "Deprecated",
-      "filename": "Deprecated",
-      "seq": 6,
-      "examples": [],
-      "root": {
-        "request": {
-          "auth": {
-            "mode": "inherit"
-          }
-        },
-        "meta": {
-          "name": "Deprecated",
-          "seq": 6
-        }
-      },
-      "items": [
-        {
-          "type": "http",
-          "name": "Login",
-          "filename": "Login.bru",
-          "seq": 2,
-          "settings": {},
-          "tags": [],
-          "examples": [],
-          "request": {
-            "url": "http://{{URL_HOST}}/api/v2/auth/login",
-            "method": "POST",
-            "headers": [
-              {
-                "name": "Content-Type",
-                "value": "application/json",
-                "enabled": true
-              },
-              {
-                "name": "Accept-Language",
-                "value": "{{LANG}}",
-                "enabled": true
-              }
-            ],
-            "params": [],
-            "body": {
-              "mode": "json",
-              "json": "{\n  \"email\":\"\",\n  \"password\":\"\"\n}",
-              "formUrlEncoded": [],
-              "multipartForm": [],
-              "file": []
-            },
-            "script": {},
-            "vars": {},
-            "assertions": [],
-            "tests": "",
-            "docs": "",
-            "auth": {
-              "mode": "inherit"
-            }
-          }
-        },
-        {
-          "type": "http",
-          "name": "Refresh Token",
-          "filename": "Refresh Token.bru",
-          "seq": 1,
-          "settings": {},
-          "tags": [],
-          "examples": [],
-          "request": {
-            "url": "http://{{URL_HOST}}/api/v2/auth/refresh",
-            "method": "POST",
-            "headers": [
-              {
-                "name": "Content-Type",
-                "value": "application/json",
-                "enabled": true
-              },
-              {
-                "name": "Authorization",
-                "value": "{{AUTH_TYPE}} {{AUTH_TOKEN}}",
-                "enabled": true
-              },
-              {
-                "name": "Accept-Language",
-                "value": "{{LANG}}",
-                "enabled": true
-              }
-            ],
-            "params": [],
-            "body": {
-              "mode": "json",
-              "json": "{\n  \"refresh_token\":\"\"\n}",
-              "formUrlEncoded": [],
-              "multipartForm": [],
-              "file": []
-            },
-            "script": {},
-            "vars": {},
-            "assertions": [],
-            "tests": "",
-            "docs": "",
-            "auth": {
-              "mode": "inherit"
-            }
-          }
-        },
-        {
-          "type": "http",
-          "name": "Registrate",
-          "filename": "Registrate.bru",
-          "seq": 1,
-          "settings": {},
-          "tags": [],
-          "examples": [],
-          "request": {
-            "url": "http://{{URL_HOST}}/api/v2/auth/register",
-            "method": "POST",
-            "headers": [
-              {
-                "name": "Content-Type",
-                "value": "application/json",
-                "enabled": true
-              },
-              {
-                "name": "Authorization",
-                "value": "{{AUTH_TYPE}} {{AUTH_TOKEN}}",
-                "enabled": true
-              },
-              {
-                "name": "Accept-Language",
-                "value": "{{LANG}}",
-                "enabled": true
-              }
-            ],
-            "params": [],
-            "body": {
-              "mode": "json",
-              "json": "{\n  \"name\": \"\",\n  \"email\":\"\",\n  \"password\":\"\"\n}",
-              "formUrlEncoded": [],
-              "multipartForm": [],
-              "file": []
-            },
-            "script": {},
-            "vars": {
-              "req": [
-                {
-                  "name": "",
-                  "value": "",
-                  "enabled": true,
-                  "local": false
-                }
-              ]
-            },
-            "assertions": [],
-            "tests": "",
-            "docs": "",
-            "auth": {
-              "mode": "inherit"
-            }
-          }
-        }
-      ]
-    },
-    {
-      "type": "folder",
       "name": "Healthy",
       "filename": "Healthy",
       "seq": 8,
@@ -846,7 +1623,7 @@
           "tags": [],
           "examples": [],
           "request": {
-            "url": "http://localhost:8000/health",
+            "url": "http://{{URL_HOST}}/health",
             "method": "GET",
             "headers": [],
             "params": [],
@@ -878,7 +1655,7 @@
           "tags": [],
           "examples": [],
           "request": {
-            "url": "http://localhost:8000/",
+            "url": "http://{{URL_HOST}}/",
             "method": "GET",
             "headers": [],
             "params": [],
@@ -947,6 +1724,11 @@
                 "name": "Content-Type",
                 "value": "application/json",
                 "enabled": true
+              },
+              {
+                "name": "Idempotency-Key",
+                "value": "{{$randomUUID}}",
+                "enabled": true
               }
             ],
             "params": [],
@@ -995,6 +1777,11 @@
               {
                 "name": "Content-Type",
                 "value": "application/json",
+                "enabled": true
+              },
+              {
+                "name": "Idempotency-Key",
+                "value": "{{$randomUUID}}",
                 "enabled": true
               }
             ],
@@ -1188,6 +1975,11 @@
                 "name": "Content-Type",
                 "value": "application/json",
                 "enabled": true
+              },
+              {
+                "name": "Idempotency-Key",
+                "value": "{{$randomUUID}}",
+                "enabled": true
               }
             ],
             "params": [],
@@ -1295,7 +2087,7 @@
               "tags": [],
               "examples": [],
               "request": {
-                "url": "http://localhost:8000/api/v1/transactions/ia/",
+                "url": "http://{{URL_HOST}}/api/v1/transactions/ia/",
                 "method": "DELETE",
                 "headers": [
                   {
@@ -1557,6 +2349,11 @@
                 "name": "Content-Type",
                 "value": "application/json",
                 "enabled": true
+              },
+              {
+                "name": "Idempotency-Key",
+                "value": "{{$randomUUID}}",
+                "enabled": true
               }
             ],
             "params": [],
@@ -1622,6 +2419,11 @@
                 "name": "Accept-Language",
                 "value": "{{LANG}}",
                 "enabled": true
+              },
+              {
+                "name": "Idempotency-Key",
+                "value": "{{$randomUUID}}",
+                "enabled": true
               }
             ],
             "params": [],
@@ -1667,6 +2469,11 @@
               {
                 "name": "Accept-Language",
                 "value": "{{LANG}}",
+                "enabled": true
+              },
+              {
+                "name": "Idempotency-Key",
+                "value": "{{$randomUUID}}",
                 "enabled": true
               }
             ],
@@ -1804,6 +2611,11 @@
                 "name": "Accept-Language",
                 "value": "{{LANG}}",
                 "enabled": true
+              },
+              {
+                "name": "Idempotency-Key",
+                "value": "{{$randomUUID}}",
+                "enabled": true
               }
             ],
             "params": [],
@@ -1819,6 +2631,608 @@
             "assertions": [],
             "tests": "",
             "docs": "",
+            "auth": {
+              "mode": "inherit"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "type": "folder",
+      "name": "Securities",
+      "filename": "Securities",
+      "seq": 10,
+      "examples": [],
+      "root": {
+        "request": {
+          "auth": {
+            "mode": "inherit"
+          }
+        },
+        "meta": {
+          "name": "Securities",
+          "seq": 10
+        }
+      },
+      "items": [
+        {
+          "type": "http",
+          "name": "Search",
+          "filename": "Search.bru",
+          "seq": 1,
+          "settings": {},
+          "tags": [],
+          "examples": [],
+          "request": {
+            "url": "http://{{URL_HOST}}/api/v2/securities/search?q=WALMEX&market=BMV",
+            "method": "GET",
+            "headers": [
+              {
+                "name": "Content-Type",
+                "value": "application/json",
+                "enabled": true
+              },
+              {
+                "name": "Authorization",
+                "value": "{{AUTH_TYPE}} {{AUTH_TOKEN}}",
+                "enabled": true
+              },
+              {
+                "name": "Accept-Language",
+                "value": "{{LANG}}",
+                "enabled": true
+              }
+            ],
+            "params": [
+              {
+                "name": "q",
+                "value": "WALMEX",
+                "type": "query",
+                "enabled": true
+              },
+              {
+                "name": "market",
+                "value": "BMV",
+                "type": "query",
+                "enabled": true
+              }
+            ],
+            "body": {
+              "mode": "none",
+              "formUrlEncoded": [],
+              "multipartForm": [],
+              "file": []
+            },
+            "script": {
+              "res": "// Guarda el primer resultado para el resto de la carpeta\nif (res.status === 200 && res.body.length) {\n  bru.setEnvVar(\"INSTRUMENT_UUID\", res.body[0].uuid);\n}"
+            },
+            "vars": {},
+            "assertions": [],
+            "tests": "",
+            "docs": "Busca en el catálogo. `market`: BMV, SIC o US. Las FIBRAs se buscan por símbolo (FUNO11).",
+            "auth": {
+              "mode": "inherit"
+            }
+          }
+        },
+        {
+          "type": "http",
+          "name": "Prices",
+          "filename": "Prices.bru",
+          "seq": 2,
+          "settings": {},
+          "tags": [],
+          "examples": [],
+          "request": {
+            "url": "http://{{URL_HOST}}/api/v2/securities/instruments/{{INSTRUMENT_UUID}}/prices?from=2026-10-01&to=2026-11-15",
+            "method": "GET",
+            "headers": [
+              {
+                "name": "Content-Type",
+                "value": "application/json",
+                "enabled": true
+              },
+              {
+                "name": "Authorization",
+                "value": "{{AUTH_TYPE}} {{AUTH_TOKEN}}",
+                "enabled": true
+              },
+              {
+                "name": "Accept-Language",
+                "value": "{{LANG}}",
+                "enabled": true
+              }
+            ],
+            "params": [
+              {
+                "name": "from",
+                "value": "2026-10-01",
+                "type": "query",
+                "enabled": true
+              },
+              {
+                "name": "to",
+                "value": "2026-11-15",
+                "type": "query",
+                "enabled": true
+              }
+            ],
+            "body": {
+              "mode": "none",
+              "formUrlEncoded": [],
+              "multipartForm": [],
+              "file": []
+            },
+            "script": {},
+            "vars": {},
+            "assertions": [],
+            "tests": "",
+            "docs": "Cierres guardados, sin ajustar. Por defecto, los últimos 30 días.",
+            "auth": {
+              "mode": "inherit"
+            }
+          }
+        },
+        {
+          "type": "http",
+          "name": "Record trade",
+          "filename": "Record trade.bru",
+          "seq": 3,
+          "settings": {},
+          "tags": [],
+          "examples": [],
+          "request": {
+            "url": "http://{{URL_HOST}}/api/v2/securities/trades/",
+            "method": "POST",
+            "headers": [
+              {
+                "name": "Content-Type",
+                "value": "application/json",
+                "enabled": true
+              },
+              {
+                "name": "Authorization",
+                "value": "{{AUTH_TYPE}} {{AUTH_TOKEN}}",
+                "enabled": true
+              },
+              {
+                "name": "Accept-Language",
+                "value": "{{LANG}}",
+                "enabled": true
+              },
+              {
+                "name": "Idempotency-Key",
+                "value": "{{$randomUUID}}",
+                "enabled": true
+              }
+            ],
+            "params": [],
+            "body": {
+              "mode": "json",
+              "json": "{\n  \"account_uuid\": \"{{SECURITY_ACCOUNT_UUID}}\",\n  \"instrument_uuid\": \"{{INSTRUMENT_UUID}}\",\n  \"trade_type\": \"BUY\",\n  \"trade_date\": \"2026-11-13\",\n  \"quantity\": \"10\",\n  \"price\": \"56.50\",\n  \"fees\": \"5.80\"\n}",
+              "formUrlEncoded": [],
+              "multipartForm": [],
+              "file": []
+            },
+            "script": {
+              "res": "if (res.status === 201) {\n  bru.setEnvVar(\"TRADE_UUID\", res.body.trade.uuid);\n  bru.setEnvVar(\"HOLDING_UUID\", res.body.holding.uuid);\n}"
+            },
+            "vars": {},
+            "assertions": [],
+            "tests": "",
+            "docs": "BUY/SELL: quantity, price, fees (SELL también tax_withheld). DIVIDEND: gross_amount, tax_withheld. SPLIT: split_from, split_to.",
+            "auth": {
+              "mode": "inherit"
+            }
+          }
+        },
+        {
+          "type": "http",
+          "name": "List trades",
+          "filename": "List trades.bru",
+          "seq": 4,
+          "settings": {},
+          "tags": [],
+          "examples": [],
+          "request": {
+            "url": "http://{{URL_HOST}}/api/v2/securities/trades/?limit=100",
+            "method": "GET",
+            "headers": [
+              {
+                "name": "Content-Type",
+                "value": "application/json",
+                "enabled": true
+              },
+              {
+                "name": "Authorization",
+                "value": "{{AUTH_TYPE}} {{AUTH_TOKEN}}",
+                "enabled": true
+              },
+              {
+                "name": "Accept-Language",
+                "value": "{{LANG}}",
+                "enabled": true
+              }
+            ],
+            "params": [
+              {
+                "name": "limit",
+                "value": "100",
+                "type": "query",
+                "enabled": true
+              }
+            ],
+            "body": {
+              "mode": "none",
+              "formUrlEncoded": [],
+              "multipartForm": [],
+              "file": []
+            },
+            "script": {},
+            "vars": {},
+            "assertions": [],
+            "tests": "",
+            "docs": "",
+            "auth": {
+              "mode": "inherit"
+            }
+          }
+        },
+        {
+          "type": "http",
+          "name": "Update trade",
+          "filename": "Update trade.bru",
+          "seq": 5,
+          "settings": {},
+          "tags": [],
+          "examples": [],
+          "request": {
+            "url": "http://{{URL_HOST}}/api/v2/securities/trades/{{TRADE_UUID}}",
+            "method": "PUT",
+            "headers": [
+              {
+                "name": "Content-Type",
+                "value": "application/json",
+                "enabled": true
+              },
+              {
+                "name": "Authorization",
+                "value": "{{AUTH_TYPE}} {{AUTH_TOKEN}}",
+                "enabled": true
+              },
+              {
+                "name": "Accept-Language",
+                "value": "{{LANG}}",
+                "enabled": true
+              },
+              {
+                "name": "Idempotency-Key",
+                "value": "{{$randomUUID}}",
+                "enabled": true
+              }
+            ],
+            "params": [],
+            "body": {
+              "mode": "json",
+              "json": "{\n  \"trade_date\": \"2026-11-13\",\n  \"quantity\": \"12\",\n  \"price\": \"56.50\",\n  \"fees\": \"5.80\"\n}",
+              "formUrlEncoded": [],
+              "multipartForm": [],
+              "file": []
+            },
+            "script": {},
+            "vars": {},
+            "assertions": [],
+            "tests": "",
+            "docs": "Reemplaza todos los campos de la operación; el tipo, la cuenta y el valor no cambian.",
+            "auth": {
+              "mode": "inherit"
+            }
+          }
+        },
+        {
+          "type": "http",
+          "name": "Delete trade",
+          "filename": "Delete trade.bru",
+          "seq": 6,
+          "settings": {},
+          "tags": [],
+          "examples": [],
+          "request": {
+            "url": "http://{{URL_HOST}}/api/v2/securities/trades/{{TRADE_UUID}}",
+            "method": "DELETE",
+            "headers": [
+              {
+                "name": "Content-Type",
+                "value": "application/json",
+                "enabled": true
+              },
+              {
+                "name": "Authorization",
+                "value": "{{AUTH_TYPE}} {{AUTH_TOKEN}}",
+                "enabled": true
+              },
+              {
+                "name": "Accept-Language",
+                "value": "{{LANG}}",
+                "enabled": true
+              },
+              {
+                "name": "Idempotency-Key",
+                "value": "{{$randomUUID}}",
+                "enabled": true
+              }
+            ],
+            "params": [],
+            "body": {
+              "mode": "none",
+              "formUrlEncoded": [],
+              "multipartForm": [],
+              "file": []
+            },
+            "script": {},
+            "vars": {},
+            "assertions": [],
+            "tests": "",
+            "docs": "",
+            "auth": {
+              "mode": "inherit"
+            }
+          }
+        },
+        {
+          "type": "http",
+          "name": "Holdings",
+          "filename": "Holdings.bru",
+          "seq": 7,
+          "settings": {},
+          "tags": [],
+          "examples": [],
+          "request": {
+            "url": "http://{{URL_HOST}}/api/v2/securities/holdings/?include_closed=false",
+            "method": "GET",
+            "headers": [
+              {
+                "name": "Content-Type",
+                "value": "application/json",
+                "enabled": true
+              },
+              {
+                "name": "Authorization",
+                "value": "{{AUTH_TYPE}} {{AUTH_TOKEN}}",
+                "enabled": true
+              },
+              {
+                "name": "Accept-Language",
+                "value": "{{LANG}}",
+                "enabled": true
+              }
+            ],
+            "params": [
+              {
+                "name": "include_closed",
+                "value": "false",
+                "type": "query",
+                "enabled": true
+              }
+            ],
+            "body": {
+              "mode": "none",
+              "formUrlEncoded": [],
+              "multipartForm": [],
+              "file": []
+            },
+            "script": {},
+            "vars": {},
+            "assertions": [],
+            "tests": "",
+            "docs": "",
+            "auth": {
+              "mode": "inherit"
+            }
+          }
+        },
+        {
+          "type": "http",
+          "name": "Holding",
+          "filename": "Holding.bru",
+          "seq": 8,
+          "settings": {},
+          "tags": [],
+          "examples": [],
+          "request": {
+            "url": "http://{{URL_HOST}}/api/v2/securities/holdings/{{HOLDING_UUID}}",
+            "method": "GET",
+            "headers": [
+              {
+                "name": "Content-Type",
+                "value": "application/json",
+                "enabled": true
+              },
+              {
+                "name": "Authorization",
+                "value": "{{AUTH_TYPE}} {{AUTH_TOKEN}}",
+                "enabled": true
+              },
+              {
+                "name": "Accept-Language",
+                "value": "{{LANG}}",
+                "enabled": true
+              }
+            ],
+            "params": [],
+            "body": {
+              "mode": "none",
+              "formUrlEncoded": [],
+              "multipartForm": [],
+              "file": []
+            },
+            "script": {},
+            "vars": {},
+            "assertions": [],
+            "tests": "",
+            "docs": "",
+            "auth": {
+              "mode": "inherit"
+            }
+          }
+        },
+        {
+          "type": "http",
+          "name": "Holding history",
+          "filename": "Holding history.bru",
+          "seq": 9,
+          "settings": {},
+          "tags": [],
+          "examples": [],
+          "request": {
+            "url": "http://{{URL_HOST}}/api/v2/securities/holdings/{{HOLDING_UUID}}/history?from=2026-01-01&to=2026-11-15",
+            "method": "GET",
+            "headers": [
+              {
+                "name": "Content-Type",
+                "value": "application/json",
+                "enabled": true
+              },
+              {
+                "name": "Authorization",
+                "value": "{{AUTH_TYPE}} {{AUTH_TOKEN}}",
+                "enabled": true
+              },
+              {
+                "name": "Accept-Language",
+                "value": "{{LANG}}",
+                "enabled": true
+              }
+            ],
+            "params": [
+              {
+                "name": "from",
+                "value": "2026-01-01",
+                "type": "query",
+                "enabled": true
+              },
+              {
+                "name": "to",
+                "value": "2026-11-15",
+                "type": "query",
+                "enabled": true
+              }
+            ],
+            "body": {
+              "mode": "none",
+              "formUrlEncoded": [],
+              "multipartForm": [],
+              "file": []
+            },
+            "script": {},
+            "vars": {},
+            "assertions": [],
+            "tests": "",
+            "docs": "",
+            "auth": {
+              "mode": "inherit"
+            }
+          }
+        },
+        {
+          "type": "http",
+          "name": "Portfolio",
+          "filename": "Portfolio.bru",
+          "seq": 10,
+          "settings": {},
+          "tags": [],
+          "examples": [],
+          "request": {
+            "url": "http://{{URL_HOST}}/api/v2/securities/portfolio/",
+            "method": "GET",
+            "headers": [
+              {
+                "name": "Content-Type",
+                "value": "application/json",
+                "enabled": true
+              },
+              {
+                "name": "Authorization",
+                "value": "{{AUTH_TYPE}} {{AUTH_TOKEN}}",
+                "enabled": true
+              },
+              {
+                "name": "Accept-Language",
+                "value": "{{LANG}}",
+                "enabled": true
+              }
+            ],
+            "params": [],
+            "body": {
+              "mode": "none",
+              "formUrlEncoded": [],
+              "multipartForm": [],
+              "file": []
+            },
+            "script": {},
+            "vars": {},
+            "assertions": [],
+            "tests": "",
+            "docs": "Patrimonio en pesos: cuentas, tarjetas, apartados y acciones.",
+            "auth": {
+              "mode": "inherit"
+            }
+          }
+        },
+        {
+          "type": "http",
+          "name": "Portfolio history",
+          "filename": "Portfolio history.bru",
+          "seq": 11,
+          "settings": {},
+          "tags": [],
+          "examples": [],
+          "request": {
+            "url": "http://{{URL_HOST}}/api/v2/securities/portfolio/history?from=2026-01-01&to=2026-11-15",
+            "method": "GET",
+            "headers": [
+              {
+                "name": "Content-Type",
+                "value": "application/json",
+                "enabled": true
+              },
+              {
+                "name": "Authorization",
+                "value": "{{AUTH_TYPE}} {{AUTH_TOKEN}}",
+                "enabled": true
+              },
+              {
+                "name": "Accept-Language",
+                "value": "{{LANG}}",
+                "enabled": true
+              }
+            ],
+            "params": [
+              {
+                "name": "from",
+                "value": "2026-01-01",
+                "type": "query",
+                "enabled": true
+              },
+              {
+                "name": "to",
+                "value": "2026-11-15",
+                "type": "query",
+                "enabled": true
+              }
+            ],
+            "body": {
+              "mode": "none",
+              "formUrlEncoded": [],
+              "multipartForm": [],
+              "file": []
+            },
+            "script": {},
+            "vars": {},
+            "assertions": [],
+            "tests": "",
+            "docs": "Lo invertido por día (apartados + acciones). `complete=false` marca días con datos pendientes.",
             "auth": {
               "mode": "inherit"
             }
@@ -1858,6 +3272,104 @@
           "enabled": true,
           "secret": true,
           "type": "text"
+        },
+        {
+          "name": "DEVICE_ID",
+          "value": "697dc6fa-55e3-4911-a05b-479344e991b3",
+          "enabled": true,
+          "secret": false,
+          "type": "text"
+        },
+        {
+          "name": "CLIENT",
+          "value": "ios/1.0.0",
+          "enabled": true,
+          "secret": false,
+          "type": "text"
+        },
+        {
+          "name": "EMAIL",
+          "value": "",
+          "enabled": true,
+          "secret": false,
+          "type": "text"
+        },
+        {
+          "name": "PASSWORD",
+          "value": "",
+          "enabled": true,
+          "secret": true,
+          "type": "text"
+        },
+        {
+          "name": "REFRESH_TOKEN",
+          "value": "",
+          "enabled": true,
+          "secret": true,
+          "type": "text"
+        },
+        {
+          "name": "VERIFY_TOKEN",
+          "value": "",
+          "enabled": true,
+          "secret": true,
+          "type": "text"
+        },
+        {
+          "name": "RESET_TOKEN",
+          "value": "",
+          "enabled": true,
+          "secret": true,
+          "type": "text"
+        },
+        {
+          "name": "SESSION_UUID",
+          "value": "",
+          "enabled": true,
+          "secret": false,
+          "type": "text"
+        },
+        {
+          "name": "GOOGLE_ID_TOKEN",
+          "value": "",
+          "enabled": true,
+          "secret": true,
+          "type": "text"
+        },
+        {
+          "name": "APPLE_ID_TOKEN",
+          "value": "",
+          "enabled": true,
+          "secret": true,
+          "type": "text"
+        },
+        {
+          "name": "SECURITY_ACCOUNT_UUID",
+          "value": "",
+          "enabled": true,
+          "secret": false,
+          "type": "text"
+        },
+        {
+          "name": "INSTRUMENT_UUID",
+          "value": "",
+          "enabled": true,
+          "secret": false,
+          "type": "text"
+        },
+        {
+          "name": "TRADE_UUID",
+          "value": "",
+          "enabled": true,
+          "secret": false,
+          "type": "text"
+        },
+        {
+          "name": "HOLDING_UUID",
+          "value": "",
+          "enabled": true,
+          "secret": false,
+          "type": "text"
         }
       ],
       "name": "Lunance Local"
@@ -1891,6 +3403,104 @@
           "enabled": true,
           "secret": true,
           "type": "text"
+        },
+        {
+          "name": "DEVICE_ID",
+          "value": "c8a5e054-2d3f-4620-af01-08dc3a3328ac",
+          "enabled": true,
+          "secret": false,
+          "type": "text"
+        },
+        {
+          "name": "CLIENT",
+          "value": "ios/1.0.0",
+          "enabled": true,
+          "secret": false,
+          "type": "text"
+        },
+        {
+          "name": "EMAIL",
+          "value": "",
+          "enabled": true,
+          "secret": false,
+          "type": "text"
+        },
+        {
+          "name": "PASSWORD",
+          "value": "",
+          "enabled": true,
+          "secret": true,
+          "type": "text"
+        },
+        {
+          "name": "REFRESH_TOKEN",
+          "value": "",
+          "enabled": true,
+          "secret": true,
+          "type": "text"
+        },
+        {
+          "name": "VERIFY_TOKEN",
+          "value": "",
+          "enabled": true,
+          "secret": true,
+          "type": "text"
+        },
+        {
+          "name": "RESET_TOKEN",
+          "value": "",
+          "enabled": true,
+          "secret": true,
+          "type": "text"
+        },
+        {
+          "name": "SESSION_UUID",
+          "value": "",
+          "enabled": true,
+          "secret": false,
+          "type": "text"
+        },
+        {
+          "name": "GOOGLE_ID_TOKEN",
+          "value": "",
+          "enabled": true,
+          "secret": true,
+          "type": "text"
+        },
+        {
+          "name": "APPLE_ID_TOKEN",
+          "value": "",
+          "enabled": true,
+          "secret": true,
+          "type": "text"
+        },
+        {
+          "name": "SECURITY_ACCOUNT_UUID",
+          "value": "",
+          "enabled": true,
+          "secret": false,
+          "type": "text"
+        },
+        {
+          "name": "INSTRUMENT_UUID",
+          "value": "",
+          "enabled": true,
+          "secret": false,
+          "type": "text"
+        },
+        {
+          "name": "TRADE_UUID",
+          "value": "",
+          "enabled": true,
+          "secret": false,
+          "type": "text"
+        },
+        {
+          "name": "HOLDING_UUID",
+          "value": "",
+          "enabled": true,
+          "secret": false,
+          "type": "text"
         }
       ],
       "name": "Lunance Local Server"
@@ -1905,7 +3515,7 @@
       ".git"
     ],
     "size": 0.011059761047363281,
-    "filesCount": 43
+    "filesCount": 48
   },
   "exportedAt": "2026-02-03T02:21:36.396Z",
   "exportedUsing": "Bruno/3.0.2"

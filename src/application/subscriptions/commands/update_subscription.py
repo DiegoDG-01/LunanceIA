@@ -1,21 +1,24 @@
 from dataclasses import dataclass
-from datetime import date
+from datetime import UTC, datetime
 from typing import cast
 
-from domain.objects.money import Money
-from domain.repositories.subscription_repository import SubscriptionRepository
-from domain.repositories.category_repository import CategoryRepository
-from domain.repositories.account_repository import AccountRepository
-from domain.repositories.unit_of_work import AbstractUnitOfWork
 from application.dto.subscription_dto import (
-    UpdateSubscriptionDTO,
     SubscriptionResponseDTO,
+    UpdateSubscriptionDTO,
 )
+from domain.objects.money import Money
+from domain.repositories.accounts.account_repository import AccountRepository
+from domain.repositories.categories.category_repository import CategoryRepository
+from domain.repositories.subscriptions.subscription_repository import (
+    SubscriptionRepository,
+)
+from domain.repositories.unit_of_work import AbstractUnitOfWork
 from shared.exceptions.domain import (
-    SubscriptionNotFoundError,
-    CategoryNotFoundError,
+    AccountCurrencyMismatchError,
     AccountNotFoundError,
+    CategoryNotFoundError,
     InvalidSubscriptionDateRangeError,
+    SubscriptionNotFoundError,
 )
 
 
@@ -62,6 +65,11 @@ class UpdateSubscriptionHandler:
             )
             if not account:
                 raise AccountNotFoundError(dto.account_uuid)
+            # Se cobra en la moneda de la cuenta: solo cambia a otra de la misma moneda.
+            if account.currency != subscription.amount.currency:
+                raise AccountCurrencyMismatchError(
+                    subscription.amount.currency, account.currency
+                )
 
             subscription.account_id = cast(int, account.id)
 
@@ -102,7 +110,7 @@ class UpdateSubscriptionHandler:
             )
 
         if schedule_changed:
-            subscription.reschedule(date.today())
+            subscription.reschedule(datetime.now(UTC).date())
 
         async with self.uow:
             updated_subscription = await self.subscription_repository.update(

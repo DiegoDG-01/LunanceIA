@@ -1,21 +1,19 @@
+import re
 from uuid import UUID
 
-from mcp.server.fastmcp import FastMCP, Context
+from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 
 from presentation.mcp.client import get_api_key, request_api
 from presentation.mcp.config import mcp_settings
 
-mcp = FastMCP(
-    name="Lunance",
-    host=mcp_settings.MCP_HOST,
-    port=mcp_settings.MCP_PORT,
-    transport_security=TransportSecuritySettings(
-        enable_dns_rebinding_protection=True,
-        allowed_hosts=mcp_settings.allowed_hosts,
-        allowed_origins=mcp_settings.allowed_origins,
-    ),
+transport_security = TransportSecuritySettings(
+    enable_dns_rebinding_protection=True,
+    allowed_hosts=mcp_settings.allowed_hosts,
+    allowed_origins=mcp_settings.allowed_origins,
 )
+
+mcp = MCPServer(name="Lunance")
 
 
 @mcp.tool()
@@ -31,7 +29,12 @@ async def list_transactions(
 ) -> str:
     """Lista las transacciones (gastos e ingresos) del usuario, con filtros
     opcionales por fecha, tipo, categoría o cuenta. Úsala para responder
-    cuánto se ha gastado, movimientos recientes, etc."""
+    cuánto se ha gastado, movimientos recientes, etc.
+
+    Cada movimiento trae 'currency' (la de su cuenta): no sumes montos de monedas
+    distintas. Si viene de una operación de acciones (compra, venta, dividendo),
+    trae 'security_trade_uuid' y 'security_holding_uuid'; edítala o bórrala con
+    las tools de acciones, no como movimiento."""
     params = {
         k: v
         for k, v in {
@@ -73,7 +76,9 @@ async def create_transaction(
 ) -> str:
     """Registra una nueva transacción (gasto o ingreso) en una cuenta del usuario.
     'transaction_type' debe ser 'INCOME' o 'EXPENSE' y 'amount' debe ser positivo.
-    'account_uuid' identifica la cuenta; usa list_accounts si no lo conoces."""
+    'account_uuid' identifica la cuenta; usa list_accounts si no lo conoces.
+    'amount' va en la moneda de la cuenta (un gasto de 50 en una cuenta USD son
+    50 dólares)."""
     body = {
         k: v
         for k, v in {
@@ -92,9 +97,25 @@ async def create_transaction(
 
 @mcp.tool()
 async def get_dashboard(ctx: Context) -> str:
-    """Obtiene el resumen financiero del usuario (dashboard): balances,
-    ingresos/gastos del periodo y métricas generales."""
+    """Resumen del mes: gastos, ingresos, compras, categoría y cuenta principales,
+    gastos de los últimos 7 días y el patrimonio ('net_worth', en pesos).
+
+    Los campos de arriba son SOLO de cuentas en MXN. Cada moneda (MXN, USD, EUR)
+    viene aparte en 'by_currency'. Nunca sumes montos de monedas distintas;
+    preséntalos por separado."""
     return await request_api("GET", "/dashboard", get_api_key(ctx))
+
+
+@mcp.tool()
+async def get_monthly_summary(ctx: Context) -> str:
+    """Resumen del mes por fecha del movimiento, con el presupuesto mensual:
+    gastado, categorías y 'monthly_budget' (límite, gastado y restante, sumando
+    los presupuestos activos llevados a un mes). Úsala para responder cómo va el
+    usuario contra su presupuesto este mes.
+
+    Igual que get_dashboard: los campos de arriba son solo MXN y cada moneda
+    viene en 'by_currency' con su propio presupuesto. No sumes monedas."""
+    return await request_api("GET", "/dashboard/mobile", get_api_key(ctx))
 
 
 @mcp.tool()
@@ -106,10 +127,17 @@ async def list_categories(ctx: Context, only_active: bool = True) -> str:
 
 
 @mcp.tool()
-async def list_accounts(ctx: Context, limit: int = 50, offset: int = 0) -> str:
-    """Lista las cuentas del usuario (bancos, efectivo, etc.) con sus saldos."""
+async def list_accounts(
+    ctx: Context, only_active: bool = False, limit: int = 50, offset: int = 0
+) -> str:
+    """Lista las cuentas del usuario (bancos, efectivo, etc.) con su saldo y su
+    moneda ('currency': MXN, USD o EUR). 'only_active' deja fuera las cuentas
+    desactivadas."""
     return await request_api(
-        "GET", "/account", get_api_key(ctx), params={"limit": limit, "offset": offset}
+        "GET",
+        "/account",
+        get_api_key(ctx),
+        params={"only_active": only_active, "limit": limit, "offset": offset},
     )
 
 
@@ -163,9 +191,11 @@ async def create_budget(
     category_id: int | None = None,
     end_date: str | None = None,  # ISO: YYYY-MM-DD
     alert_percentage: int = 80,
+    currency: str = "MXN",  # MXN / USD / EUR
 ) -> str:
     """Crea un nuevo presupuesto. 'period' debe ser uno de: semanal, quincenal,
-    mensual, trimestral, anual. 'limit_amount' es el monto límite (positivo).
+    mensual, trimestral, anual. 'limit_amount' es el monto límite (positivo), en
+    'currency' (MXN, USD o EUR): solo cuenta gastos de cuentas en esa moneda.
     'category_id' es opcional; si se omite el presupuesto aplica a todas las
     categorías. Confirma el resumen con el usuario antes de crear."""
     body = {
@@ -178,6 +208,7 @@ async def create_budget(
             "category_id": category_id,
             "end_date": end_date,
             "alert_percentage": alert_percentage,
+            "currency": currency,
         }.items()
         if v is not None
     }
@@ -312,14 +343,7 @@ async def create_account(
     name: str,
     account_type: str,  # CHECKING / SAVINGS / CREDIT_CARD / DEBIT_CARD / INVESTMENT / CASH
     initial_balance: float = 0.0,
-    currency: str = "MXN",
-    # Ajustes de inversión (solo cuando account_type == INVESTMENT)
-    investment_type: str
-    | None = None,  # fixed_term / stocks / bonds / mutual_fund / etf / variable / other
-    investment_rate: float | None = None,  # tasa de interés anual
-    lock_period_end_date: str | None = None,  # ISO: YYYY-MM-DD
-    maturity_date: str | None = None,  # ISO: YYYY-MM-DD
-    early_withdrawal_penalty: float | None = None,  # porcentaje 0-100
+    currency: str = "MXN",  # MXN / USD / EUR
     # Ajustes de tarjeta de crédito (solo cuando account_type == CREDIT_CARD)
     billing_cycle_day: int | None = None,  # día de facturación 1-31
     payment_due_day: int | None = None,  # día de pago 1-31
@@ -328,40 +352,24 @@ async def create_account(
 ) -> str:
     """Crea una nueva cuenta del usuario. 'account_type' debe ser uno de:
     CHECKING, SAVINGS, CREDIT_CARD, DEBIT_CARD, INVESTMENT, CASH. 'bank_id' es el
-    ID del banco (usa list_banks/list_accounts como referencia).
+    ID del banco (usa list_banks/list_accounts como referencia). 'currency' es
+    MXN, USD o EUR y no se puede cambiar después.
 
-    Para cuentas de inversión (account_type=INVESTMENT) puedes incluir los ajustes:
-    'investment_type' (fixed_term, stocks, bonds, mutual_fund, etf, variable, other)
-    e 'investment_rate' son obligatorios juntos; 'lock_period_end_date',
-    'maturity_date' y 'early_withdrawal_penalty' (0-100) son opcionales.
+    INVESTMENT es solo una etiqueta para organizar (plataformas de inversión);
+    los rendimientos se configuran creando apartados con create_position en
+    cualquier cuenta que no sea de crédito.
 
     Para tarjetas de crédito (account_type=CREDIT_CARD) puedes incluir los ajustes:
     'billing_cycle_day' (1-31), 'payment_due_day' (1-31), 'credit_limit' y
-    'minimum_payment_percentage' (0-100) — se envían juntos.
-
-    Los ajustes de inversión solo aplican a INVESTMENT y los de crédito solo a
+    'minimum_payment_percentage' (0-100) — se envían juntos y solo aplican a
     CREDIT_CARD. Confirma el resumen con el usuario antes de crear."""
-    body = {
+    body: dict = {
         "bank_id": bank_id,
         "name": name,
         "account_type": account_type,
         "initial_balance": initial_balance,
         "currency": currency,
     }
-
-    investment_settings = {
-        k: v
-        for k, v in {
-            "investment_type": investment_type,
-            "investment_rate": investment_rate,
-            "lock_period_end_date": lock_period_end_date,
-            "maturity_date": maturity_date,
-            "early_withdrawal_penalty": early_withdrawal_penalty,
-        }.items()
-        if v is not None
-    }
-    if investment_settings:
-        body["investment_settings"] = investment_settings
 
     credit_card_settings = {
         k: v
@@ -428,6 +436,18 @@ async def get_subscription(ctx: Context, subscription_uuid: str) -> str:
         return "El 'subscription_uuid' no tiene un formato válido."
     return await request_api(
         "GET", f"/subscription/{subscription_uuid}/", get_api_key(ctx)
+    )
+
+
+@mcp.tool()
+async def get_subscription_last_charge(ctx: Context, subscription_uuid: str) -> str:
+    """Los últimos 5 cargos de una suscripción, del más reciente al más viejo:
+    cuándo y cuánto se cobró y en qué cuenta. Para los cargos de todas las
+    suscripciones, usa list_subscription_charges."""
+    if error := _validate_uuid(subscription_uuid, "subscription_uuid"):
+        return error
+    return await request_api(
+        "GET", f"/subscription/{subscription_uuid}/transactions/", get_api_key(ctx)
     )
 
 
@@ -521,8 +541,11 @@ async def create_transfer(
     transfer_date: str | None = None,  # ISO: YYYY-MM-DD
 ) -> str:
     """Registra una transferencia de dinero entre dos cuentas del usuario. 'amount'
-    es positivo. IMPORTANTE: mueve dinero real entre cuentas — muestra siempre un
-    resumen (origen, destino, monto) y pide confirmación explícita antes de enviar."""
+    es positivo. Las dos cuentas deben tener la misma moneda; entre monedas
+    distintas la API responde 409 TRANSFER_CURRENCY_MISMATCH (todavía no hay
+    transferencias con tipo de cambio). IMPORTANTE: mueve dinero real entre
+    cuentas — muestra siempre un resumen (origen, destino, monto) y pide
+    confirmación explícita antes de enviar."""
     body = {
         k: v
         for k, v in {
@@ -562,6 +585,15 @@ async def list_incomes(
         if v is not None
     }
     return await request_api("GET", "/incomes", get_api_key(ctx), params=params)
+
+
+@mcp.tool()
+async def get_income(ctx: Context, income_uuid: str) -> str:
+    """Obtiene el detalle de un ingreso recurrente por su UUID: monto, moneda,
+    frecuencia y próxima fecha de pago."""
+    if error := _validate_uuid(income_uuid, "income_uuid"):
+        return error
+    return await request_api("GET", f"/incomes/{income_uuid}/", get_api_key(ctx))
 
 
 @mcp.tool()
@@ -685,12 +717,21 @@ async def update_account(
     name: str | None = None,
     bank_id: int | None = None,
     current_balance: float | None = None,
+    # Ajustes de tarjeta de crédito: se mandan los cuatro juntos.
+    billing_cycle_day: int | None = None,  # día de facturación 1-31
+    payment_due_day: int | None = None,  # día de pago 1-31
+    credit_limit: float | None = None,
+    minimum_payment_percentage: float | None = None,  # porcentaje 0-100
 ) -> str:
-    """Actualiza una cuenta (nombre, banco o balance). Solo envía los campos
-    a cambiar."""
+    """Actualiza una cuenta (nombre, banco, balance o ajustes de tarjeta de
+    crédito). Solo envía los campos a cambiar. La moneda no se puede cambiar.
+
+    Para cambiar los ajustes de una tarjeta de crédito manda los cuatro juntos:
+    'billing_cycle_day', 'payment_due_day', 'credit_limit' y
+    'minimum_payment_percentage'."""
     if error := _validate_uuid(account_uuid, "account_uuid"):
         return error
-    body = {
+    body: dict = {
         k: v
         for k, v in {
             "name": name,
@@ -699,6 +740,18 @@ async def update_account(
         }.items()
         if v is not None
     }
+    card = {
+        "billing_cycle_day": billing_cycle_day,
+        "payment_due_day": payment_due_day,
+        "credit_limit": credit_limit,
+        "minimum_payment_percentage": minimum_payment_percentage,
+    }
+    given = {k: v for k, v in card.items() if v is not None}
+    if given and len(given) < len(card):
+        missing = ", ".join(k for k in card if k not in given)
+        return f"Para cambiar los ajustes de la tarjeta faltan: {missing}."
+    if given:
+        body["credit_card_settings"] = given
     return await request_api(
         "PATCH", f"/account/{account_uuid}/", get_api_key(ctx), json=body
     )
@@ -742,6 +795,7 @@ async def update_budget(
     end_date: str | None = None,
     alert_percentage: int | None = None,
     category_id: int | None = None,
+    currency: str | None = None,  # MXN / USD / EUR
 ) -> str:
     """Actualiza un presupuesto. Solo envía los campos a cambiar. period
     acepta: semanal, quincenal, mensual, trimestral, anual."""
@@ -757,6 +811,7 @@ async def update_budget(
             "end_date": end_date,
             "alert_percentage": alert_percentage,
             "category_id": category_id,
+            "currency": currency,
         }.items()
         if v is not None
     }
@@ -998,17 +1053,19 @@ async def update_installment(
 
 @mcp.tool()
 async def pay_installment_charge(
-    ctx: Context, charge_uuid: str, payment_date: str
+    ctx: Context, charge_uuid: str, source_account_uuid: str, payment_date: str
 ) -> str:
-    """Paga una cuota específica de una compra a meses. Crea la transacción y
-    descuenta el balance de la cuenta. payment_date en YYYY-MM-DD."""
+    """Paga una cuota moviendo dinero de la cuenta indicada hacia la TDC. Crea
+    una transferencia enlazada entre ambas cuentas. payment_date en YYYY-MM-DD."""
     if error := _validate_uuid(charge_uuid, "charge_uuid"):
+        return error
+    if error := _validate_uuid(source_account_uuid, "source_account_uuid"):
         return error
     return await request_api(
         "POST",
         f"/installments/{charge_uuid}/pay/",
         get_api_key(ctx),
-        json={"payment_date": payment_date},
+        json={"source_account_uuid": source_account_uuid, "payment_date": payment_date},
     )
 
 
@@ -1038,5 +1095,561 @@ async def delete_transfer(ctx: Context, transfer_uuid: str) -> str:
     return await request_api("DELETE", f"/transfers/{transfer_uuid}/", get_api_key(ctx))
 
 
+# ── Investment positions (apartados) ──────────────────────────
+
+
+@mcp.tool()
+async def list_positions(
+    ctx: Context, account_uuid: str, include_liquidated: bool = False
+) -> str:
+    """Lista los apartados de inversión de una cuenta con sus saldos y el
+    resumen de la cuenta: saldo disponible, invertido y total. Úsala para
+    responder cuánto tiene apartado/invertido el usuario y en qué."""
+    if error := _validate_uuid(account_uuid, "account_uuid"):
+        return error
+    return await request_api(
+        "GET",
+        f"/positions/account/{account_uuid}/",
+        get_api_key(ctx),
+        params={"include_liquidated": include_liquidated},
+    )
+
+
+@mcp.tool()
+async def get_position(ctx: Context, position_uuid: str) -> str:
+    """Obtiene el detalle de un apartado de inversión por su UUID: capital,
+    rendimiento acumulado, tasa, plazo y estado."""
+    if error := _validate_uuid(position_uuid, "position_uuid"):
+        return error
+    return await request_api("GET", f"/positions/{position_uuid}/", get_api_key(ctx))
+
+
+@mcp.tool()
+async def create_position(
+    ctx: Context,
+    account_uuid: str,
+    name: str,
+    position_type: str,  # ON_DEMAND (a la vista) / FIXED_TERM (plazo fijo)
+    amount: float,
+    annual_rate: float,
+    interest_type: str = "COMPOUND",  # SIMPLE / COMPOUND
+    term_days: int | None = None,
+    maturity_date: str | None = None,  # ISO: YYYY-MM-DD (alternativa a term_days)
+    lock_period_end_date: str | None = None,  # ISO: YYYY-MM-DD
+    early_withdrawal_penalty: float | None = None,  # % 0-100 sobre rendimientos
+    on_maturity: str = "HOLD",  # AUTO_RENEW / LIQUIDATE / HOLD
+    max_balance: float | None = None,  # tope de capital (solo ON_DEMAND)
+    overflow_action: str | None = None,  # TO_AVAILABLE / TO_POSITION
+    overflow_position_uuid: str | None = None,  # destino, con TO_POSITION
+) -> str:
+    """Crea un apartado de inversión dentro de una cuenta, moviendo 'amount'
+    del saldo disponible al apartado. 'position_type' es ON_DEMAND (a la vista,
+    admite depósitos/retiros) o FIXED_TERM (plazo fijo: requiere 'term_days' o
+    'maturity_date' y no admite movimientos hasta vencer). 'on_maturity' define
+    qué pasa al vencer un plazo: AUTO_RENEW (reinvierte), LIQUIDATE (regresa al
+    disponible) o HOLD (espera decisión del usuario). El dinero apartado NO se
+    puede gastar ni transferir hasta retirarlo al disponible.
+
+    'max_balance' pone un tope al apartado (solo a la vista), como las SOFIPOs
+    que solo pagan su mejor tasa hasta cierto monto. Lo que ya no cabe va a
+    donde diga 'overflow_action': TO_AVAILABLE (al saldo disponible) o
+    TO_POSITION con 'overflow_position_uuid' (a otro apartado, normalmente uno
+    de menor tasa). El monto inicial no puede superar el tope. Para encadenar
+    apartados que todavía no existen, créalos primero y usa update_position.
+
+    IMPORTANTE: mueve dinero real — muestra un resumen y pide confirmación
+    explícita antes de crear."""
+    if error := _validate_uuid(account_uuid, "account_uuid"):
+        return error
+    body: dict = {
+        k: v
+        for k, v in {
+            "account_uuid": account_uuid,
+            "name": name,
+            "position_type": position_type,
+            "amount": amount,
+            "annual_rate": annual_rate,
+            "interest_type": interest_type,
+            "term_days": term_days,
+            "maturity_date": maturity_date,
+            "lock_period_end_date": lock_period_end_date,
+            "early_withdrawal_penalty": early_withdrawal_penalty,
+            "on_maturity": on_maturity,
+        }.items()
+        if v is not None
+    }
+
+    cap = {
+        k: v
+        for k, v in {
+            "max_balance": max_balance,
+            "overflow_action": overflow_action,
+            "overflow_position_uuid": overflow_position_uuid,
+        }.items()
+        if v is not None
+    }
+    if cap:
+        body["cap"] = cap
+
+    return await request_api("POST", "/positions", get_api_key(ctx), json=body)
+
+
+@mcp.tool()
+async def update_position(
+    ctx: Context,
+    position_uuid: str,
+    name: str | None = None,
+    max_balance: float | None = None,  # tope de capital
+    overflow_action: str | None = None,  # TO_AVAILABLE / TO_POSITION
+    overflow_position_uuid: str | None = None,  # destino, con TO_POSITION
+    remove_cap: bool = False,  # quita el tope por completo
+) -> str:
+    """Cambia el nombre o la configuración de tope de un apartado.
+
+    Es el único camino para encadenar apartados: el destino tiene que existir
+    antes de que otro lo apunte, así que crea los dos y después conecta el
+    primero con overflow_action=TO_POSITION y overflow_position_uuid.
+
+    Ejemplo de tramos: 'Ahorro 10%' con tope 25000 desbordando a 'Excedente 5%'
+    hace que los primeros 25,000 rindan 10% y el resto 5%.
+
+    Bajar el tope por debajo del saldo actual saca el excedente en el momento,
+    no espera al proceso diario. 'remove_cap' quita el tope y su destino.
+    IMPORTANTE: puede mover dinero real — pide confirmación antes de ejecutar."""
+    if error := _validate_uuid(position_uuid, "position_uuid"):
+        return error
+
+    body: dict = {}
+    if name is not None:
+        body["name"] = name
+
+    if remove_cap:
+        body["cap"] = None
+    else:
+        cap = {
+            k: v
+            for k, v in {
+                "max_balance": max_balance,
+                "overflow_action": overflow_action,
+                "overflow_position_uuid": overflow_position_uuid,
+            }.items()
+            if v is not None
+        }
+        if cap:
+            body["cap"] = cap
+
+    return await request_api(
+        "PATCH", f"/positions/{position_uuid}/", get_api_key(ctx), json=body
+    )
+
+
+@mcp.tool()
+async def deposit_to_position(ctx: Context, position_uuid: str, amount: float) -> str:
+    """Mueve dinero del saldo disponible de la cuenta hacia un apartado a la
+    vista (los plazos fijos no admiten depósitos). IMPORTANTE: mueve dinero
+    real — pide confirmación explícita del usuario antes de ejecutar."""
+    if error := _validate_uuid(position_uuid, "position_uuid"):
+        return error
+    return await request_api(
+        "POST",
+        f"/positions/{position_uuid}/deposit/",
+        get_api_key(ctx),
+        json={"amount": amount},
+    )
+
+
+@mcp.tool()
+async def withdraw_from_position(
+    ctx: Context, position_uuid: str, amount: float
+) -> str:
+    """Regresa dinero de un apartado a la vista al saldo disponible de la
+    cuenta. Es el único camino para poder gastar o transferir dinero apartado
+    (los plazos fijos solo se liquidan por completo). IMPORTANTE: mueve dinero
+    real — pide confirmación explícita del usuario antes de ejecutar."""
+    if error := _validate_uuid(position_uuid, "position_uuid"):
+        return error
+    return await request_api(
+        "POST",
+        f"/positions/{position_uuid}/withdraw/",
+        get_api_key(ctx),
+        json={"amount": amount},
+    )
+
+
+@mcp.tool()
+async def liquidate_position(ctx: Context, position_uuid: str) -> str:
+    """Cierra un apartado por completo y regresa capital + rendimiento al saldo
+    disponible. Liquidar un plazo fijo antes de su vencimiento aplica la
+    penalización configurada sobre los rendimientos, y no se permite durante el
+    periodo de permanencia. IMPORTANTE: acción permanente que mueve dinero
+    real — muestra el detalle y pide confirmación explícita antes de ejecutar."""
+    if error := _validate_uuid(position_uuid, "position_uuid"):
+        return error
+    return await request_api(
+        "POST", f"/positions/{position_uuid}/liquidate/", get_api_key(ctx)
+    )
+
+
+@mcp.tool()
+async def get_position_yields(
+    ctx: Context, position_uuid: str, limit: int = 365, offset: int = 0
+) -> str:
+    """Lista los rendimientos diarios históricos de un apartado de inversión."""
+    if error := _validate_uuid(position_uuid, "position_uuid"):
+        return error
+    return await request_api(
+        "GET",
+        f"/positions/{position_uuid}/yields/",
+        get_api_key(ctx),
+        params={"limit": limit, "offset": offset},
+    )
+
+
+@mcp.tool()
+async def get_position_projections(
+    ctx: Context, position_uuid: str, days: int | None = None
+) -> str:
+    """Proyección de rendimiento de un apartado: valor actual, tasa y balance
+    proyectado día a día. 'days' son los días a proyectar; si se omite proyecta
+    hasta el vencimiento (o 365 días para apartados a la vista)."""
+    if error := _validate_uuid(position_uuid, "position_uuid"):
+        return error
+    params = {"days": days} if days is not None else {}
+    return await request_api(
+        "GET",
+        f"/positions/{position_uuid}/projections/",
+        get_api_key(ctx),
+        params=params,
+    )
+
+
+# ── Acciones, ETFs y FIBRAs ───────────────────────────────────
+
+
+def _range_params(from_date: str | None, to_date: str | None) -> dict[str, str]:
+    return {
+        k: v for k, v in {"from": from_date, "to": to_date}.items() if v is not None
+    }
+
+
+def _trade_fields(
+    trade_date: str,
+    quantity: float | None,
+    price: float | None,
+    fees: float | None,
+    tax_withheld: float | None,
+    gross_amount: float | None,
+    split_from: int | None,
+    split_to: int | None,
+    notes: str | None,
+) -> dict:
+    fields = {
+        "trade_date": trade_date,
+        "quantity": quantity,
+        "price": price,
+        "fees": fees,
+        "tax_withheld": tax_withheld,
+        "gross_amount": gross_amount,
+        "split_from": split_from,
+        "split_to": split_to,
+        "notes": notes,
+    }
+    return {k: v for k, v in fields.items() if v is not None}
+
+
+@mcp.tool()
+async def search_securities(
+    ctx: Context, query: str, market: str | None = None, limit: int = 20
+) -> str:
+    """Busca acciones, ETFs y FIBRAs por símbolo o nombre. 'market' acepta BMV, SIC o
+    US. Las FIBRAs se encuentran por símbolo (FUNO11), no por nombre. Devuelve el
+    instrument_uuid que piden las operaciones."""
+    params: dict = {"q": query, "limit": limit}
+    if market:
+        params["market"] = market
+    return await request_api(
+        "GET", "/securities/search", get_api_key(ctx), params=params
+    )
+
+
+@mcp.tool()
+async def get_security_prices(
+    ctx: Context,
+    instrument_uuid: str,
+    from_date: str | None = None,
+    to_date: str | None = None,
+) -> str:
+    """Cierres diarios guardados de un valor (sin ajustar, en su moneda). Fechas en
+    YYYY-MM-DD; por defecto, los últimos 30 días."""
+    if error := _validate_uuid(instrument_uuid, "instrument_uuid"):
+        return error
+    return await request_api(
+        "GET",
+        f"/securities/instruments/{instrument_uuid}/prices",
+        get_api_key(ctx),
+        params=_range_params(from_date, to_date),
+    )
+
+
+@mcp.tool()
+async def list_security_holdings(
+    ctx: Context, account_uuid: str | None = None, include_closed: bool = False
+) -> str:
+    """Tenencias de acciones del usuario: cantidad, costo promedio, valor al último
+    cierre (y en pesos), ganancia no realizada, ganancia realizada y dividendos."""
+    params: dict = {"include_closed": include_closed}
+    if account_uuid:
+        if error := _validate_uuid(account_uuid, "account_uuid"):
+            return error
+        params["account_uuid"] = account_uuid
+    return await request_api(
+        "GET", "/securities/holdings/", get_api_key(ctx), params=params
+    )
+
+
+@mcp.tool()
+async def get_security_holding(ctx: Context, holding_uuid: str) -> str:
+    """Una tenencia con todas sus operaciones."""
+    if error := _validate_uuid(holding_uuid, "holding_uuid"):
+        return error
+    return await request_api(
+        "GET", f"/securities/holdings/{holding_uuid}", get_api_key(ctx)
+    )
+
+
+@mcp.tool()
+async def get_security_holding_history(
+    ctx: Context,
+    holding_uuid: str,
+    from_date: str | None = None,
+    to_date: str | None = None,
+) -> str:
+    """Historia diaria de una tenencia: cantidad, cierre, valor, costo y ganancias de
+    cada día. Fechas en YYYY-MM-DD; por defecto, los últimos 365 días."""
+    if error := _validate_uuid(holding_uuid, "holding_uuid"):
+        return error
+    return await request_api(
+        "GET",
+        f"/securities/holdings/{holding_uuid}/history",
+        get_api_key(ctx),
+        params=_range_params(from_date, to_date),
+    )
+
+
+@mcp.tool()
+async def list_security_trades(
+    ctx: Context,
+    account_uuid: str | None = None,
+    instrument_uuid: str | None = None,
+    limit: int = 100,
+    offset: int = 0,
+) -> str:
+    """Compras, ventas, dividendos y splits registrados, los más recientes primero."""
+    params: dict = {"limit": limit, "offset": offset}
+    for field, value in (
+        ("account_uuid", account_uuid),
+        ("instrument_uuid", instrument_uuid),
+    ):
+        if value:
+            if error := _validate_uuid(value, field):
+                return error
+            params[field] = value
+    return await request_api(
+        "GET", "/securities/trades/", get_api_key(ctx), params=params
+    )
+
+
+@mcp.tool()
+async def record_security_trade(
+    ctx: Context,
+    account_uuid: str,
+    instrument_uuid: str,
+    trade_type: str,
+    trade_date: str,
+    quantity: float | None = None,
+    price: float | None = None,
+    fees: float | None = None,
+    tax_withheld: float | None = None,
+    gross_amount: float | None = None,
+    split_from: int | None = None,
+    split_to: int | None = None,
+    notes: str | None = None,
+) -> str:
+    """Registra una operación con acciones. trade_type acepta BUY, SELL, DIVIDEND o
+    SPLIT; fecha en YYYY-MM-DD. BUY/SELL usan quantity, price y fees (SELL también
+    tax_withheld); DIVIDEND usa gross_amount y tax_withheld; SPLIT usa split_from y
+    split_to. Compras, ventas y dividendos mueven el saldo disponible de la cuenta.
+    IMPORTANTE: mueve dinero real — muestra el detalle y pide confirmación explícita
+    del usuario antes de ejecutar."""
+    for field, value in (
+        ("account_uuid", account_uuid),
+        ("instrument_uuid", instrument_uuid),
+    ):
+        if error := _validate_uuid(value, field):
+            return error
+    body = {
+        "account_uuid": account_uuid,
+        "instrument_uuid": instrument_uuid,
+        "trade_type": trade_type,
+        **_trade_fields(
+            trade_date,
+            quantity,
+            price,
+            fees,
+            tax_withheld,
+            gross_amount,
+            split_from,
+            split_to,
+            notes,
+        ),
+    }
+    return await request_api("POST", "/securities/trades/", get_api_key(ctx), json=body)
+
+
+@mcp.tool()
+async def update_security_trade(
+    ctx: Context,
+    trade_uuid: str,
+    trade_date: str,
+    quantity: float | None = None,
+    price: float | None = None,
+    fees: float | None = None,
+    tax_withheld: float | None = None,
+    gross_amount: float | None = None,
+    split_from: int | None = None,
+    split_to: int | None = None,
+    notes: str | None = None,
+) -> str:
+    """Reemplaza los datos de una operación (manda todos los campos que aplican a su
+    tipo, no solo los que cambian). El tipo, la cuenta y el valor no se cambian: para
+    eso, bórrala y registra otra. Ajusta el saldo disponible por la diferencia.
+    IMPORTANTE: pide confirmación explícita del usuario antes de ejecutar."""
+    if error := _validate_uuid(trade_uuid, "trade_uuid"):
+        return error
+    body = _trade_fields(
+        trade_date,
+        quantity,
+        price,
+        fees,
+        tax_withheld,
+        gross_amount,
+        split_from,
+        split_to,
+        notes,
+    )
+    return await request_api(
+        "PUT", f"/securities/trades/{trade_uuid}", get_api_key(ctx), json=body
+    )
+
+
+@mcp.tool()
+async def delete_security_trade(ctx: Context, trade_uuid: str) -> str:
+    """Borra una operación y revierte su movimiento en el saldo disponible. No se puede
+    borrar una compra si una venta posterior se quedaría sin títulos. IMPORTANTE:
+    acción permanente — pide confirmación explícita del usuario antes de ejecutar."""
+    if error := _validate_uuid(trade_uuid, "trade_uuid"):
+        return error
+    return await request_api(
+        "DELETE", f"/securities/trades/{trade_uuid}", get_api_key(ctx)
+    )
+
+
+@mcp.tool()
+async def get_portfolio(ctx: Context) -> str:
+    """Patrimonio del usuario en pesos: disponible de las cuentas, saldo de tarjetas de
+    crédito (negativo si hay deuda), apartados de inversión y acciones al último
+    cierre. 'missing' lista lo que no se pudo sumar (sin precio o sin tipo de cambio)."""
+    return await request_api("GET", "/securities/portfolio/", get_api_key(ctx))
+
+
+@mcp.tool()
+async def get_portfolio_history(
+    ctx: Context, from_date: str | None = None, to_date: str | None = None
+) -> str:
+    """Lo invertido por día en pesos: apartados más acciones (no incluye el disponible
+    de las cuentas). Un día con complete=false tiene datos pendientes. Fechas en
+    YYYY-MM-DD; por defecto, los últimos 365 días."""
+    return await request_api(
+        "GET",
+        "/securities/portfolio/history",
+        get_api_key(ctx),
+        params=_range_params(from_date, to_date),
+    )
+
+
+# ── Briefs de mercado ─────────────────────────────────────────
+
+_BRIEF_ID_PATTERN = re.compile(r"^\.*[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}$")
+
+
+def _validate_brief_id(value: str) -> str | None:
+    """Mensaje de error si el id no es válido; evita ids con '/' o '..' en la ruta."""
+    if _BRIEF_ID_PATTERN.fullmatch(value):
+        return None
+    return "El 'brief_id' no tiene un formato válido."
+
+
+@mcp.tool()
+async def get_latest_brief(ctx: Context) -> str:
+    """Devuelve el brief de mercado más reciente: un resumen de noticias que generó una
+    automatización del usuario, con su contenido completo en 'payload'. La estructura del
+    payload la define quien lo genera (solo 'id', 'date', 'generated_at' y
+    'schema_version' son fijos): lee primero sus claves y su 'schema_version' y no asumas
+    campos. Para analizar, cruza los valores que menciona con las tenencias y el
+    portafolio del usuario, y distingue lo confirmado de lo que es solo una expectativa si
+    el brief lo indica. Es un análisis automático de noticias, no asesoría financiera."""
+    return await request_api("GET", "/briefs/latest/", get_api_key(ctx))
+
+
+@mcp.tool()
+async def list_briefs(
+    ctx: Context,
+    from_date: str | None = None,
+    to_date: str | None = None,
+    limit: int = 10,
+    offset: int = 0,
+) -> str:
+    """Lista los briefs de mercado guardados (más recientes primero) SIN su contenido:
+    solo id, fecha, hora de generación, prioridad máxima y conteos por nivel. Úsala
+    para ver qué hay o elegir cuáles leer con get_brief; para comparar días, lee solo
+    2 o 3 (cada brief completo es grande). Fechas en YYYY-MM-DD."""
+    params = {
+        k: v
+        for k, v in {
+            "from_date": from_date,
+            "to_date": to_date,
+            "limit": limit,
+            "offset": offset,
+        }.items()
+        if v is not None
+    }
+    return await request_api("GET", "/briefs/", get_api_key(ctx), params=params)
+
+
+@mcp.tool()
+async def get_brief(ctx: Context, brief_id: str) -> str:
+    """Devuelve un brief de mercado por su id (el que muestra list_briefs, p. ej.
+    N8N-BRIEF-STOCK-20261128-2224) con su contenido completo en 'payload'. Mismas
+    reglas que get_latest_brief: la estructura la define quien lo generó."""
+    if error := _validate_brief_id(brief_id):
+        return error
+    return await request_api("GET", f"/briefs/{brief_id}/", get_api_key(ctx))
+
+
+@mcp.tool()
+async def delete_brief(ctx: Context, brief_id: str) -> str:
+    """Elimina un brief de mercado por su id. IMPORTANTE: acción permanente — pide
+    confirmación explícita del usuario antes de ejecutar. Los briefs guardados sirven
+    para comparar días, así que no borres ninguno por iniciativa propia."""
+    if error := _validate_brief_id(brief_id):
+        return error
+    return await request_api("DELETE", f"/briefs/{brief_id}/", get_api_key(ctx))
+
+
 if __name__ == "__main__":
-    mcp.run(transport="streamable-http")
+    mcp.run(
+        transport="streamable-http",
+        host=mcp_settings.MCP_HOST,
+        port=mcp_settings.MCP_PORT,
+        transport_security=transport_security,
+    )

@@ -26,7 +26,7 @@ graph TD
     end
 
     subgraph Domain ["🎯 Capa de Dominio (src/domain/)"]
-        Entities[Entities - Account, User, Transaction]
+        Entities[Entities - Account, User, Transaction, InvestmentPosition]
         VO[Value Objects - Money, Settings]
         RepoInterfaces[Repository Interfaces]
         DomainServices[Domain Services]
@@ -145,7 +145,7 @@ graph TD
 | **MCP Container** | Docker (FastMCP, streamable-http) | Contenedor que expone la API como herramientas para agentes/LLM en `mcp.lunance.app` (puerto 8001). Actúa como **proxy**: reenvía cada llamada a la API por la red interna de Docker (`http://api:8000`) inyectando la `X-API-Key` del usuario y respetando sus scopes; no accede a la BD. Ver [MCP.md](MCP.md) |
 | **Base de Datos** | MySQL en IONOS VPS 2 | Solo acepta conexiones desde la IP del VPS 1 (puerto 3306) y SSH |
 | **Backups de BD** | Cloudflare R2 (S3-compatible) | Dockploy ejecuta dumps programados de MySQL y los sube a un bucket de R2, manteniendo las copias fuera de los VPS |
-| **Autenticación** | Propia (JWT HS256) | La API emite y valida sus propios tokens; no hay proveedor de identidad externo |
+| **Autenticación** | Propia (JWT EdDSA + refresh opaco) | La API emite y valida sus propios tokens, con una sesión por dispositivo; no hay proveedor de identidad externo |
 | **IA** | pydantic-ai multi-proveedor | Análisis de imágenes (recibos/tickets) y asesoría de gastos mediante agentes estructurados. Proveedor configurable vía `model_factory`: Google Gemini por defecto, con alternativas vía API compatible con OpenAI (Ollama, DeepSeek) |
 | **Logs** | Grafana Cloud (Loki) | Ingesta de logs estructurados desde la API |
 | **Métricas** | NetData | Métricas de infraestructura de ambos VPS |
@@ -302,10 +302,15 @@ domain/
 │   ├── income_deposit.py             # Entidad IncomeDeposit (depósitos de ingresos)
 │   ├── installment_charge.py         # Entidad InstallmentCharge (cargos de compras a plazos)
 │   ├── installment_purchase.py       # Entidad InstallmentPurchase (compras a meses/plazos)
-│   ├── investment_yield.py           # Entidad InvestmentYield (rendimientos diarios)
+│   ├── investment_position.py        # Entidad InvestmentPosition (apartados: a la vista y a plazo)
+│   ├── investment_yield.py           # Entidad InvestmentYield (rendimientos diarios por apartado)
 │   ├── notification.py               # Entidad Notification (notificaciones al usuario)
 │   ├── recurring_income.py           # Entidad RecurringIncome (ingresos recurrentes)
-│   ├── refresh_token.py              # Entidad RefreshToken (tokens de refresco persistidos)
+│   ├── refresh_token.py              # Entidad RefreshToken (hash del refresh opaco y su rotación)
+│   ├── session.py                    # Entidad UserSession (una por dispositivo) y Platform
+│   ├── auth_event.py                 # Entidad AuthEvent (auditoría de login, sesiones y cuenta)
+│   ├── pending_signup.py             # PendingSignup (registro sin confirmar) y EmailVerificationToken
+│   ├── password_reset_token.py       # PasswordResetToken (enlace de un solo uso)
 │   ├── saving_goal.py                # Entidad SavingGoal (metas de ahorro)
 │   ├── subscription.py              # Entidad Subscription (pagos recurrentes)
 │   ├── subscription_charge.py       # Entidad SubscriptionCharge (cargos individuales)
@@ -314,15 +319,18 @@ domain/
 ├── objects/                          # Value Objects inmutables
 │   ├── __init__.py
 │   ├── credit_card_settings.py      # Configuración de tarjetas de crédito
-│   ├── enums.py                     # Enumeraciones de negocio (AccountType, InterestType, etc.)
+│   ├── enums.py                     # Enumeraciones de negocio (AccountType, InterestType, PositionType, PositionStatus, MaturityAction, etc.)
 │   ├── frequency.py                 # Frecuencias y cálculo de ocurrencias (recurrencias)
-│   ├── investment_settings.py       # Configuración de inversiones (tasa, tipo interés, base_principal)
 │   └── money.py                     # Value Object Money con validaciones
 ├── repositories/                     # Interfaces abstractas para persistencia
 │   ├── __init__.py
 │   ├── account_repository.py        # Interface para operaciones de Account
 │   ├── api_key_repository.py        # Interface para operaciones de APIKey
-│   ├── auth_token_repository.py     # Interface para tokens JWT/refresh
+│   ├── session_repository.py        # Interface para sesiones por dispositivo
+│   ├── refresh_token_repository.py  # Interface para refresh tokens (hash + rotación)
+│   ├── auth_event_repository.py     # Interface para la auditoría de autenticación
+│   ├── pending_signup_repository.py # Interface para registros pendientes y sus enlaces
+│   ├── password_reset_token_repository.py # Interface para enlaces de recuperación (canje atómico)
 │   ├── bank_repository.py           # Interface para operaciones de Bank
 │   ├── budget_repository.py         # Interface para operaciones de Budget
 │   ├── category_repository.py       # Interface para operaciones de Category
@@ -331,7 +339,7 @@ domain/
 │   ├── income_deposit_repository.py # Interface para depósitos de ingresos
 │   ├── installment_charge_repository.py # Interface para cargos de compras a plazos
 │   ├── installment_purchase_repository.py # Interface para compras a plazos
-│   ├── investment_card_repository.py # Interface para configuración de inversiones
+│   ├── investment_position_repository.py # Interface para apartados de inversión
 │   ├── investment_yield_repository.py # Interface para rendimientos de inversión
 │   ├── notification_repository.py   # Interface para notificaciones
 │   ├── recurring_income_repository.py # Interface para ingresos recurrentes
@@ -387,9 +395,8 @@ application/
 │   ├── __init__.py
 │   ├── commands/             # Operaciones de escritura de cuentas
 │   │   ├── __init__.py
-│   │   ├── create_account.py      # Crear cuenta (+ settings de crédito/inversión)
+│   │   ├── create_account.py      # Crear cuenta (+ settings de crédito)
 │   │   ├── update_account.py      # Actualizar cuenta
-│   │   ├── update_account_settings.py # Actualizar settings de crédito/inversión
 │   │   ├── delete_account.py      # Eliminar cuenta
 │   │   └── state_account.py       # Cambiar estado de cuenta
 │   └── queries/              # Operaciones de lectura de cuentas
@@ -401,7 +408,7 @@ application/
 │   ├── __init__.py
 │   ├── commands/             # Operaciones de escritura de transacciones
 │   │   ├── __init__.py
-│   │   ├── create_transaction.py  # Crear transacción (+ actualiza base_principal en inversiones)
+│   │   ├── create_transaction.py  # Crear transacción (afecta el saldo disponible de la cuenta)
 │   │   ├── update_transaction.py
 │   │   └── delete_transaction.py
 │   └── queries/              # Operaciones de lectura de transacciones
@@ -449,6 +456,16 @@ application/
 │       ├── __init__.py
 │       ├── get_saving_goals.py
 │       └── get_saving_goal_by_id.py
+├── briefs/                   # Feature: Briefs de mercado (resúmenes de un bot de IA)
+│   ├── __init__.py
+│   ├── commands/
+│   │   ├── __init__.py
+│   │   ├── upsert_market_brief.py   # Valida lo mínimo y guarda el JSON intacto
+│   │   └── delete_market_brief.py
+│   └── queries/
+│       ├── __init__.py
+│       ├── get_market_brief.py      # Por id y el más reciente
+│       └── list_market_briefs.py    # Solo metadatos, sin el contenido
 ├── incomes/                  # Feature: Ingresos recurrentes
 │   ├── __init__.py
 │   ├── commands/
@@ -490,28 +507,60 @@ application/
 │   └── queries/
 │       ├── __init__.py
 │       └── get_and_clear_notifications.py  # Obtener y limpiar notificaciones
-├── investments/              # Feature: Gestión de rendimientos de inversión
+├── investments/              # Feature: Apartados de inversión y sus rendimientos
 │   ├── __init__.py
 │   ├── commands/
 │   │   ├── __init__.py
-│   │   └── generate_daily_yields.py  # Generación diaria de rendimientos (scheduled)
-│   └── queries/
-│       ├── __init__.py
-│       ├── get_investment_yields.py       # Consultar rendimientos históricos
-│       └── get_investment_projections.py  # Proyecciones de inversión
+│   │   ├── create_position.py           # Crear apartado (mueve dinero del disponible)
+│   │   ├── update_position.py           # Nombre y configuración de tope/desbordamiento
+│   │   ├── deposit_to_position.py       # Disponible -> apartado (solo a la vista)
+│   │   ├── withdraw_from_position.py    # Apartado -> disponible (solo a la vista)
+│   │   ├── liquidate_position.py        # Cerrar apartado, acreditar y reparar cadenas
+│   │   ├── generate_daily_yields.py     # Rendimientos diarios por apartado (scheduled)
+│   │   └── process_matured_positions.py # Vencimientos: renovar/liquidar/pendiente (scheduled)
+│   ├── queries/
+│   │   ├── __init__.py
+│   │   ├── list_positions.py              # Apartados de una cuenta + disponible/invertido/total
+│   │   ├── get_position.py                # Detalle de un apartado
+│   │   ├── get_position_yields.py         # Rendimientos históricos del apartado
+│   │   ├── get_position_projections.py    # Proyección del apartado (+ helper project_position)
+│   │   ├── get_investment_yields.py       # Rendimientos históricos de la cuenta
+│   │   └── get_investment_projections.py  # Proyección agregada de la cuenta
+│   └── services/
+│       └── position_overflow.py           # Cadena de desbordamiento: validar destino y repartir excedente
 ├── banks/                    # Feature: Catálogo de bancos
 │   ├── __init__.py
 │   └── queries/
 │       ├── __init__.py
 │       └── get_banks.py
-├── auth/                     # Feature: Autenticación (JWT propio)
+├── auth/                     # Feature: Autenticación y sesiones por dispositivo
 │   ├── __init__.py
-│   └── commands/
-│       ├── __init__.py
-│       ├── login.py          # Autenticación de usuario
-│       ├── logout.py         # Cerrar sesión
-│       ├── refresh_token.py  # Renovar token
-│       └── register.py       # Registro de usuario
+│   ├── config.py             # AuthConfig (sesiones) y EmailAuthConfig (enlaces y vigencias)
+│   ├── dto.py                # ClientContext (dispositivo, plataforma, IP) e IssuedSession
+│   ├── emails.py             # Plantillas de los correos de cuenta (texto + HTML, en español)
+│   ├── services/
+│   │   ├── sessions.py       # SessionManager: abre sesiones y emite access + refresh
+│   │   ├── login_guard.py    # LoginGuard: bloqueo por correo + IP y por correo
+│   │   ├── signups.py        # Emite el enlace de verificación de un registro pendiente
+│   │   ├── external_accounts.py # Google/Apple: cuenta vinculada, vinculación por buzón estable o alta
+│   │   └── apple_tokens.py   # Refresh token de Apple cifrado y AppleAuthorizationRevoker
+│   ├── commands/
+│   │   ├── __init__.py
+│   │   ├── login.py          # Login por correo: throttle, verifica contraseña, re-hashea bcrypt → Argon2, abre sesión
+│   │   ├── logout.py         # Cerrar esta sesión o todas (`all_devices`)
+│   │   ├── refresh_session.py # Rotación del refresh con gracia y detección de reuso
+│   │   ├── revoke_session.py # Cerrar una sesión propia desde otro dispositivo
+│   │   ├── purge_auth_data.py # Job diario: sesiones viejas, auditoría, registros y enlaces vencidos
+│   │   ├── register.py       # Registro pendiente + correo de verificación (anti-enumeración)
+│   │   ├── verify_email.py   # Confirmar el correo (crea la cuenta) y reenviar el enlace
+│   │   ├── password_reset.py # "Olvidé mi contraseña" y restablecerla (cierra todas las sesiones)
+│   │   ├── change_password.py # Cambiar la contraseña con sesión (cierra las demás)
+│   │   ├── change_username.py # Cambiar el username (PATCH /auth/me)
+│   │   ├── provider_sign_in.py # Entrar con Google o Apple (token de un solo uso, canje del código de Apple)
+│   │   ├── link_provider.py  # Vincular/desvincular Google o Apple desde ajustes
+│   │   └── apple_notifications.py # Avisos servidor a servidor de Apple
+│   └── queries/
+│       └── list_sessions.py  # Sesiones activas, con la actual marcada
 ├── api_keys/                 # Feature: API keys (acceso programático / MCP)
 │   ├── __init__.py
 │   ├── commands/
@@ -557,7 +606,9 @@ application/
 │   └── transaction_dto.py
 └── interfaces/               # Interfaces de aplicación
     ├── ai_agent.py           # Contrato del agente IA (AIAgentInterface)
-    ├── auth_service.py       # Contrato del servicio de tokens de autenticación (AuthTokenServiceInterface)
+    ├── auth_service.py       # Contratos de auth: AccessTokenIssuer, PasswordHasher, SessionRevocationList, LoginThrottle
+    ├── email.py              # OutgoingEmail, EmailSender (puerto de envío) y EmailQueue (envío tras el commit)
+    ├── identity_providers.py # Google/Apple: verificadores, AppleSignInGateway, UsedProviderTokens, SecretCipher
     └── uploaded_file.py      # Contrato de archivo subido (UploadedFileInterface)
 ```
 
@@ -590,11 +641,15 @@ infrastructure/
 │   │   ├── category.py       # Modelo Category
 │   │   ├── credit_card.py    # Modelo CreditCard (settings)
 │   │   ├── installment.py    # Modelos InstallmentPurchase e InstallmentCharge
-│   │   ├── investment_account.py  # Modelo InvestmentCard (settings)
-│   │   ├── investment_yield.py    # Modelo InvestmentYield (rendimientos)
+│   │   ├── investment_position.py # Modelo InvestmentPosition (apartados)
+│   │   ├── investment_yield.py    # Modelo InvestmentYield (rendimientos por apartado)
 │   │   ├── notifications.py  # Modelo Notification
 │   │   ├── recurring_income.py # Modelos RecurringIncome e IncomeDeposit
-│   │   ├── refresh_token.py  # Modelo RefreshToken
+│   │   ├── refresh_token.py  # Modelo RefreshToken (token_hash PK → user_sessions)
+│   │   ├── user_session.py   # Modelo UserSession (una por dispositivo)
+│   │   ├── auth_event.py     # Modelo AuthEvent (auditoría)
+│   │   ├── pending_signup.py # Modelos PendingSignup y EmailVerificationToken
+│   │   ├── password_reset_token.py # Modelo PasswordResetToken
 │   │   ├── reminder.py       # Modelo Reminder
 │   │   ├── saving_goal.py    # Modelo SavingGoal
 │   │   ├── subscription.py   # Modelo Subscription
@@ -605,7 +660,7 @@ infrastructure/
 │       ├── __init__.py
 │       ├── sqlalchemy_account_repository.py
 │       ├── sqlalchemy_api_key_repository.py
-│       ├── sqlalchemy_auth_token_repository.py
+│       ├── sqlalchemy_auth_event_repository.py
 │       ├── sqlalchemy_bank_repository.py
 │       ├── sqlalchemy_budget_repository.py
 │       ├── sqlalchemy_category_repository.py
@@ -614,11 +669,15 @@ infrastructure/
 │       ├── sqlalchemy_income_deposit_repository.py
 │       ├── sqlalchemy_installment_charge_repository.py
 │       ├── sqlalchemy_installment_purchase_repository.py
-│       ├── sqlalchemy_investment_card_repository.py
+│       ├── sqlalchemy_investment_position_repository.py
 │       ├── sqlalchemy_investment_yield_repository.py
 │       ├── sqlalchemy_notification_repository.py
+│       ├── sqlalchemy_password_reset_token_repository.py
+│       ├── sqlalchemy_pending_signup_repository.py
 │       ├── sqlalchemy_recurring_income_repository.py
+│       ├── sqlalchemy_refresh_token_repository.py
 │       ├── sqlalchemy_saving_goal_repository.py
+│       ├── sqlalchemy_session_repository.py
 │       ├── sqlalchemy_subscription_charge_repository.py
 │       ├── sqlalchemy_subscription_repository.py
 │       ├── sqlalchemy_transaction_repository.py
@@ -626,22 +685,40 @@ infrastructure/
 │       └── sqlalchemy_user_repository.py
 ├── external_services/         # Integraciones con servicios externos
 │   ├── __init__.py
-│   └── agents/               # Agentes IA estructurados (pydantic-ai)
-│       ├── __init__.py
-│       ├── image.py          # Agente de análisis de imágenes (recibos/tickets)
-│       ├── expense.py        # Agente asesor de gastos del mes
-│       └── model_factory.py  # Factory multi-proveedor (Google Gemini; Ollama y DeepSeek vía API compatible con OpenAI)
+│   ├── agents/               # Agentes IA estructurados (pydantic-ai)
+│   │   ├── __init__.py
+│   │   ├── image.py          # Agente de análisis de imágenes (recibos/tickets)
+│   │   ├── expense.py        # Agente asesor de gastos del mes
+│   │   └── model_factory.py  # Factory multi-proveedor (Google Gemini; Ollama y DeepSeek vía API compatible con OpenAI)
+│   └── email/                # Implementaciones de EmailSender
+│       ├── resend.py         # ResendEmailSender: API HTTP de Resend con httpx (producción)
+│       ├── smtp.py           # SmtpEmailSender: SMTP (Mailpit en local), smtplib en un hilo
+│       ├── memory.py         # InMemoryEmailSender: buzón en memoria (tests)
+│       ├── delivery.py       # deliver(): envío en segundo plano; los fallos solo van al log
+│       └── factory.py        # build_email_sender(settings) según EMAIL_BACKEND
 ├── security/                 # Servicios de seguridad
 │   ├── __init__.py
-│   ├── jwt_service.py        # JWTService: emisión y validación de tokens JWT
+│   ├── jwt_tokens.py         # EdDSATokenIssuer: access tokens JWT Ed25519 (sub + sid)
+│   ├── jwks.py               # JwksCache: claves públicas de Google/Apple con Cache-Control y refresco limitado
+│   ├── id_tokens.py          # Comprobación común de ID tokens RS256 (iss, aud, exp/iat, nonce)
+│   ├── google_id_tokens.py   # GoogleIdTokenVerifier (web, iOS y Android)
+│   ├── apple_sign_in.py      # AppleSignInClient: identity token, canje del código (ES256), revocación y avisos
+│   ├── secret_cipher.py      # AesGcmSecretCipher: secretos en la base con AES-256-GCM (HKDF)
+│   ├── passwords.py          # Argon2PasswordHasher (verifica también bcrypt heredado)
 │   └── api_key_service.py    # APIKeyService: emisión y validación de API keys
 ├── scheduler/                # Tareas programadas
 │   ├── __init__.py
-│   ├── jobs.py               # Definición de jobs (suscripciones, rendimientos, ingresos recurrentes)
+│   ├── jobs.py               # Definición de jobs (suscripciones, rendimientos, vencimientos de apartados, ingresos recurrentes, purga de sesiones, registros y enlaces)
 │   └── service.py            # SchedulerService (APScheduler wrapper)
-├── rate_limiting/            # Rate limiting por endpoint
+├── cache/                    # Cliente de Redis compartido (init/close en el lifespan)
+│   ├── redis.py
+│   ├── login_throttle.py     # RedisLoginThrottle: bloqueo progresivo del login (fail-closed)
+│   ├── session_revocations.py # Lista revoked_sid:<uuid> en Redis, con MySQL como autoridad
+│   └── provider_tokens.py    # ID tokens de Google/Apple ya usados (un solo uso, fail-closed)
+├── rate_limiting/            # Rate limiting por endpoint sobre Redis
 │   ├── __init__.py
-│   └── limiters.py           # Limiters FixedWindow predefinidos y helper enforce_rate_limit
+│   ├── client_ip.py          # IP real del cliente (CLIENT_IP_HEADER) e identidad por IP (IPv6 por /64)
+│   └── limiters.py           # RedisRateLimiter, reglas limiter_N_per_X y helper async enforce_rate_limit
 ├── logging/                  # Sistema de logging estructurado
 │   ├── __init__.py
 │   ├── context.py            # Request correlation IDs
@@ -658,9 +735,9 @@ infrastructure/
 ```
 
 #### Características de Infraestructura:
-- **Implementaciones concretas**: 20 repositorios SQLAlchemy + Unit of Work implementando interfaces del dominio
+- **Implementaciones concretas**: 22 repositorios SQLAlchemy + Unit of Work implementando interfaces del dominio
 - **Adaptadores**: Para servicios externos (agentes IA con pydantic-ai multi-proveedor)
-- **Scheduler**: APScheduler con AsyncIOScheduler para jobs diarios
+- **Scheduler**: APScheduler con AsyncIOScheduler para jobs diarios (suscripciones 00:00, ingresos 00:15, rendimientos 12:00 y vencimientos de apartados 12:30, en UTC; los vencimientos corren después de los rendimientos para que el día del vencimiento aún genere interés). Precios de mercado: cierres y tipo de cambio a la 01:00 y 13:00 (al terminar, rehace las fotos diarias de las tenencias que cambiaron y agrega el día), y catálogo de BMV/BIVA y SIC los domingos a las 02:00
 - **Logging estructurado**: Correlation IDs, filtros personalizados, integración Grafana Loki
 - **Configuración**: Variables de entorno con pydantic-settings
 - **Persistencia async**: Modelos SQLAlchemy con AsyncSession (aiomysql driver)
@@ -686,7 +763,8 @@ presentation/
 │       │   ├── income.py          # CRUD ingresos recurrentes + depósitos
 │       │   ├── installment.py     # Compras a plazos + pago de cargos
 │       │   ├── notification.py    # Notificaciones del usuario
-│       │   ├── investment_yield.py # Rendimientos y proyecciones de inversión
+│       │   ├── investment_yield.py # Rendimientos y proyecciones por cuenta
+│       │   ├── investment_position.py # Apartados: CRUD + depositar/retirar/liquidar
 │       │   ├── bank.py            # Catálogo de bancos
 │       │   ├── category.py        # Catálogo de categorías
 │       │   ├── dashboard.py       # Resumen financiero
@@ -701,6 +779,7 @@ presentation/
 │   │   ├── api_key.py           # Schemas para requests de API keys
 │   │   ├── budget.py            # Schemas para requests de presupuesto
 │   │   ├── installment.py       # Schemas para requests de compras a plazos
+│   │   ├── investment_position.py # Schemas para requests de apartados
 │   │   ├── recurring_income.py  # Schemas para requests de ingresos recurrentes
 │   │   ├── saving_goal.py       # Schemas para requests de metas de ahorro
 │   │   ├── subscription.py     # Schemas para requests de suscripción
@@ -717,6 +796,7 @@ presentation/
 │       ├── error.py             # Schema estandarizado de errores
 │       ├── installment.py       # Schemas para responses de compras a plazos
 │       ├── investment_yield.py  # Schemas para rendimientos/proyecciones
+│       ├── investment_position.py # Schemas para responses de apartados
 │       ├── notification.py      # Schemas para responses de notificaciones
 │       ├── recurring_income.py  # Schemas para responses de ingresos recurrentes
 │       ├── saving_goal.py       # Schemas para responses de metas de ahorro
@@ -727,6 +807,9 @@ presentation/
 │   ├── __init__.py
 │   ├── auth_deps.py             # Dependencias de autenticación (JWT, usuario activo)
 │   ├── auth_handler_deps.py     # Factories de handlers de auth
+│   ├── auth_services.py         # Issuer JWT, hasher, AuthConfig/EmailAuthConfig y LoginGuard
+│   ├── email_deps.py            # EmailSender (lru_cache) y cola de correo con BackgroundTasks
+│   ├── identity_deps.py         # Verificadores de Google/Apple (None si no están configurados) y sus handlers
 │   ├── repositories.py          # Factories de repositorios
 │   ├── services.py              # Factories de servicios
 │   ├── account_deps.py          # Factories de handlers de cuentas
@@ -739,6 +822,7 @@ presentation/
 │   ├── installment_deps.py      # Factories de handlers de compras a plazos
 │   ├── notification_deps.py     # Factories de handlers de notificaciones
 │   ├── investment_yield_deps.py # Factories de handlers de inversiones
+│   ├── investment_position_deps.py # Factories de handlers de apartados
 │   ├── bank_deps.py             # Factories de handlers de bancos
 │   ├── category_deps.py         # Factories de handlers de categorías
 │   ├── dashboard_deps.py        # Factories de handlers de dashboard
@@ -756,10 +840,10 @@ presentation/
 ```
 
 #### Características de Presentación:
-- **API REST**: 16 módulos de endpoints organizados por dominio
+- **API REST**: 17 módulos de endpoints organizados por dominio
 - **Validación**: Schemas Pydantic para entrada y salida
 - **Dependency Injection**: Sistema granular de DI de FastAPI (un archivo por feature)
-- **Rate Limiting**: Protección por endpoint con fastapi-advanced-rate-limiter (FixedWindowRateLimiter)
+- **Rate Limiting**: Protección por endpoint con ventana fija sobre Redis (`RedisRateLimiter`)
 - **Versionado**: API v2 para nueva arquitectura
 - **Middleware**: Logging de requests + manejo estandarizado de excepciones
 
@@ -1040,11 +1124,10 @@ class Account:
     bank_id: int
     name: str
     account_type: AccountType
-    current_balance: Money
+    current_balance: Money      # Saldo disponible (no incluye apartados de inversión)
     is_active: bool
     creation_date: datetime
     credit_card_settings: Optional[CreditCardSettings] = None
-    investment_settings: Optional[InvestmentCardSettings] = None
 
     @classmethod
     def create_new(
@@ -1097,6 +1180,57 @@ class Account:
         return self.current_balance.amount >= amount.amount
 ```
 
+#### Apartados de inversión (`InvestmentPosition`)
+
+Un apartado es una porción de dinero **dentro de una cuenta** que genera rendimientos, con
+su propio saldo, tasa y plazo. Es el equivalente a las "cajitas" de las apps bancarias y
+las inversiones a plazo de las SOFIPOs. Una cuenta puede tener N apartados.
+
+**La invariante central:** `Account.current_balance` es **solo el saldo disponible**. El
+dinero de los apartados vive en `InvestmentPosition.balance`, así que el total de una
+cuenta (`disponible + suma de apartados`) siempre se calcula, nunca se almacena.
+
+De esa decisión se derivan dos propiedades que el diseño garantiza *por construcción*, sin
+validaciones extra: las transferencias, los gastos y `can_withdraw` solo leen
+`current_balance`, por lo que **no pueden tocar el dinero apartado**; y para gastarlo hay
+que regresarlo antes al disponible con `withdraw` o `liquidate`.
+
+La entidad encapsula las reglas de negocio del apartado:
+
+| Método | Regla que encapsula |
+|--------|---------------------|
+| `accrue_yield()` | A la vista capitaliza en `balance`; a plazo fijo acumula en `accrued_yield`. Devuelve lo que no cupo bajo el tope |
+| `deposit()` / `withdraw()` | Solo apartados a la vista; un plazo fijo los rechaza. `deposit()` devuelve el excedente |
+| `liquidate()` | Devuelve el monto a acreditar; si es anticipada aplica la penalización **solo sobre los rendimientos** (el capital nunca se toca) y rechaza si sigue el periodo de permanencia |
+| `renew()` | Reinvierte capital + rendimiento por el mismo plazo (`AUTO_RENEW`) |
+| `mark_matured()` | Deja el apartado en `MATURED`: deja de rendir y espera la decisión del usuario (`HOLD`) |
+| `configure_cap()` | Cambia tope y destino; devuelve el excedente a desbordar de inmediato |
+| `clear_overflow_target()` | El destino desapareció: el excedente pasa al disponible |
+
+Los movimientos de dinero (crear, depositar, retirar, liquidar) bloquean filas siempre en
+el mismo orden — **cuenta → apartado** — para evitar deadlocks entre sí y con los jobs
+programados. Cada movimiento genera además una transacción tipo `TRANSFER` con
+`position_id`, de modo que el dinero apartado sea trazable desde la actividad de la cuenta.
+
+**Topes y desbordamiento.** Un apartado a la vista puede tener un tope (`max_balance`) y
+un destino para lo que ya no cabe: el saldo disponible o **otro apartado**. Encadenarlos
+es como se representan las tasas por tramo de las SOFIPOs (25,000 al 10% desbordando a
+otro apartado al 5%), sin que la entidad tenga que entender de tramos.
+
+`PositionOverflowService` (`application/investments/services/`) es el único lugar que
+recorre esa cadena, en sus dos momentos: `validate_target()` al configurarla —destino
+existente, de la misma cuenta, a la vista, activo y sin ciclos— y `spill()` en ejecución,
+repartiendo el excedente hasta que algún apartado lo absorba o caiga al disponible.
+`spill()` nunca lanza excepción: una cadena rota no puede tumbar el job diario ni perder
+dinero, así que un destino liquidado, un ciclo en base de datos o una cadena demasiado
+larga terminan igual — log de error y el dinero al saldo disponible. Los locks se toman
+siguiendo las aristas de la cadena, que es acíclica, así que dos cascadas concurrentes no
+pueden bloquearse mutuamente.
+
+La consecuencia operativa del tope está en el job de rendimientos: un apartado que vive en
+su tope sigue rindiendo y desborda **todos los días**. Por eso `generate_daily_yields`
+toca el saldo de la cuenta y crea transacciones, cosa que antes no hacía.
+
 ### 6. Unit of Work
 
 Coordinación de transacciones atómicas entre múltiples repositorios. La interfaz `AbstractUnitOfWork` vive en el dominio (`domain/repositories/unit_of_work.py`) y su implementación `SQLAlchemyUnitOfWork` en infraestructura. Los handlers la usan como context manager: los repositorios hacen `flush()` y el `commit()` (o `rollback()` en caso de error) se ejecuta al salir del bloque:
@@ -1108,6 +1242,53 @@ async with self.uow:
     await self.credit_card_settings_repository.create(saved_account.id, settings)
     await self.uow.commit()  # Confirmación atómica de todas las operaciones
 ```
+
+### 7. Idempotencia (`Idempotency-Key`)
+
+Un reintento de la app (se cortó la señal antes de la respuesta) nunca debe duplicar un
+movimiento de dinero. Los `POST` que crean recursos exigen el header `Idempotency-Key`
+(UUID) y los `PUT`/`PATCH`/`DELETE` lo aceptan; el contrato para clientes está en
+[API_USAGE.md](API_USAGE.md#-idempotencia-idempotency-key).
+
+| Capa | Pieza |
+|------|-------|
+| Aplicación | `application/interfaces/idempotency.py` (contrato del almacén), `application/idempotency/service.py` (`IdempotencyService`, el flujo) y `commands/purge_idempotency_keys.py` |
+| Infraestructura | Tabla `idempotency_keys` (PK `(user_id, key)`, `request_hash` SHA-256 de método + ruta + cuerpo, `status_code`, `response` JSON, `created_at` indexado), `SQLAlchemyIdempotencyRepository` y el job diario `purge_idempotency_keys_job` (borra claves de más de 24 h) |
+| Presentación | `presentation/dependencies/idempotency_deps.py`: `require_idempotency_key` / `accept_idempotency_key` validan el header y calculan el hash; el endpoint envuelve la llamada al handler en `idempotency.run(user_id, operation)` |
+
+```python
+@router.post("/", response_model=TransferResponse, status_code=201)
+async def create_transfer(
+    ...,
+    idempotency: Idempotency = Depends(require_idempotency_key),
+):
+    command = CreateTransferCommand(dto=dto)
+
+    async def operation():
+        result = await handler.handle(command)
+        return TransferResponse(**result.__dict__)
+
+    return await idempotency.run(cast(int, current_user.id), operation)
+```
+
+Todo ocurre en la sesión de BD de la petición (FastAPI cachea `get_db` por petición, así
+que repositorios, `SQLAlchemyUnitOfWork` e idempotencia comparten sesión):
+
+1. Se inserta la clave sin respuesta, sin confirmar.
+2. El handler hace su `commit()`: la clave y el movimiento quedan guardados juntos o
+   ninguno. Si el handler falla, el rollback se lleva la clave y el reintento vuelve a
+   ejecutar.
+3. Se guarda el código y el cuerpo de la respuesta en una segunda transacción.
+
+Un reintento con la respuesta guardada la devuelve sin ejecutar nada
+(`Idempotent-Replayed: true`); con otro cuerpo responde `422 IDEMPOTENCY_KEY_REUSED`. Con
+dos peticiones simultáneas, el `INSERT` de la segunda espera al bloqueo de la clave
+primaria que tiene la primera en InnoDB; al recibir "clave duplicada" hace rollback (para
+soltar el bloqueo compartido que deja InnoDB y salir de la foto de REPEATABLE READ),
+relee la fila y espera hasta 2 s a que aparezca la respuesta. Si la fila sigue sin
+respuesta (el proceso murió entre el paso 2 y el 3) responde
+`409 IDEMPOTENCY_KEY_IN_USE`: el cambio se aplicó y el cliente debe consultar el recurso.
+La prueba contra MySQL real está en `src/tests/integration/test_mysql_idempotency.py`.
 
 ## 🛡️ Sistema de Manejo de Excepciones
 
@@ -1253,17 +1434,41 @@ def translate_validation_message(
 
 ## 🔒 Seguridad y Autenticación
 
-### Autenticación propia
+### Autenticación propia y sesiones por dispositivo
 
 Lunance IA gestiona la identidad por sí misma, sin proveedor externo:
 
-- **Registro y login**: `POST /api/v2/auth/register` y `POST /api/v2/auth/login`, con usuario y contraseña
-- **Contraseñas**: Hasheadas con `bcrypt`; se exige mayúscula, minúscula, dígito y carácter especial (mínimo 8 caracteres)
-- **Access token**: JWT firmado con `SECRET_KEY` (HS256), con claims `sub` (UUID del usuario) e `iss: "lunance"`
-- **Refresh token**: Firmado con una clave distinta (`SECRET_KEY_REFRESH`), persistido **solo como hash SHA-256** y **rotado en cada renovación**
-- **Logout**: Revoca el refresh token en base de datos
+- **Registro con verificación de correo**: `POST /api/v2/auth/register` (correo, username y contraseña) responde `202` y guarda el registro en `pending_signups` (solo el hash de la contraseña); la cuenta (`users`) se crea al abrir el enlace del correo (`POST /auth/email/verify`). Los enlaces (`email_verification_tokens`) guardan solo el SHA-256 del token, caducan (24 h, sin pasar de los 7 días del registro) y se borran con el registro al confirmar, así que cada uno sirve una vez. `POST /auth/email/verify/resend` manda otro
+- **Anti-enumeración**: registro, reenvío y "Olvidé mi contraseña" responden lo mismo exista o no el correo. Si el correo ya tiene cuenta, el registro no guarda nada y manda al buzón un aviso en lugar del enlace; el hash de la contraseña se calcula igual para que el tiempo no lo delate. Volver a registrarse con un correo pendiente sustituye el registro e invalida sus enlaces
+- **Login por correo**: `POST /api/v2/auth/login` con correo (normalizado: sin espacios y en minúsculas; `users.email` es obligatorio y único) y contraseña. El username sigue siendo obligatorio y único, pero ya no sirve para entrar. La contraseña correcta de un registro sin confirmar responde `403 AUTH_EMAIL_NOT_VERIFIED`
+- **Bloqueo del login** (`LoginGuard` + `RedisLoginThrottle`): por correo + IP (5 fallos → 1 min, duplicando hasta 15 min) y por correo desde cualquier IP (30 fallos/h → 15 min; los dispositivos que ya tuvieron sesión en la cuenta se lo saltan). Responde `429 AUTH_TOO_MANY_ATTEMPTS` con `Retry-After`. Las claves de Redis llevan un hash del correo, nunca el correo
+- **Recuperación de contraseña**: `POST /auth/password/forgot` (siempre `204`; con un registro pendiente manda instrucciones para confirmarlo) y `POST /auth/password/reset` con el enlace (`password_reset_tokens`: SHA-256, 1 hora, un solo uso por `UPDATE` condicional; usar uno invalida los demás). El reset cierra **todas** las sesiones (`password_reset`) y quita el bloqueo del correo
+- **Cambio de contraseña**: `POST /auth/password/change` (access token + contraseña actual) cierra las **demás** sesiones (`password_change`) y conserva la actual. Reset y cambio usan la revocación de la fase 1 (MySQL + `revoked_sid:<uuid>` en Redis) y avisan por correo. El login comparte el lock de la fila del usuario: una contraseña validada justo antes de cambiarla no abre sesión después
+- **Correo saliente** (`EmailSender`): `ResendEmailSender` (API HTTP de Resend con httpx) en producción, `SmtpEmailSender` hacia Mailpit en local y `InMemoryEmailSender` en tests, según `EMAIL_BACKEND`. Los handlers encolan el correo después del commit (`EmailQueue`) y se manda con `BackgroundTasks` de FastAPI después de responder; un fallo del proveedor solo queda en el log (sin destinatario). En PROD la app no arranca sin Resend, `RESEND_API_KEY` y `EMAIL_LINK_BASE_URL` https
+- **Contraseñas**: Argon2id (`argon2-cffi`, m=64 MiB, t=3, p=1) calculado en un hilo para no bloquear el event loop; se exige mayúscula, minúscula, dígito y carácter especial (mínimo 8 caracteres). Los hashes bcrypt heredados (`$2…`) se verifican con bcrypt y se re-hashean a Argon2 en el siguiente login correcto
+- **Una sesión por dispositivo** (`user_sessions`): el cliente manda `X-Lunance-Device: <uuid>` (obligatorio en login y refresh) y `X-Lunance-Client: <web|ios|android>/<versión>` (sin él, es la web). Volver a entrar desde el mismo dispositivo sustituye solo esa sesión
+- **Access token**: JWT EdDSA (Ed25519, PyJWT) de 10 minutos con `iss`, `aud`, `sub` (uuid del usuario), `sid` (uuid de la sesión), `iat` y `exp`. Claves en `JWT_PRIVATE_KEY`/`JWT_PUBLIC_KEY` (se generan con `openssl`, ver el README)
+- **Refresh token**: opaco (`rt_` + 256 bits); solo se guarda su SHA-256. Cada refresh lo canjea por un único sucesor derivado con HMAC (`REFRESH_ROTATION_KEY`), bajo `SELECT … FOR UPDATE` sobre la sesión. Repetir el token ya canjeado dentro del margen de gracia (`REFRESH_REUSE_GRACE_SECONDS`) devuelve el mismo sucesor; fuera de él se revoca la sesión entera (`refresh_reuse`)
+- **Transporte del refresh**: web → cookie `httpOnly` (`path=/api/v2/auth`, settings `COOKIE_*`); ios/android → en el body de la respuesta, y `/refresh` y `/logout` lo aceptan en el body
+- **Duración**: web 1 día de inactividad / 7 días como máximo; mobile 30 / 90 días (`SESSION_*`). Cada refresh renueva la inactividad sin pasar del máximo
+- **Revocación inmediata**: al cerrar una sesión se escribe `revoked_sid:<uuid>` en Redis (TTL ≈ vida del access token) y cada petición autenticada lo consulta; MySQL es la autoridad, así que si Redis falla o perdió la clave se consulta la sesión en la base
+- **Endpoints de sesión**: `GET /auth/sessions` (marca `is_current`), `DELETE /auth/sessions/{uuid}` (solo sesiones propias; 404 si no), `POST /auth/logout` (`all_devices` opcional)
+- **Auditoría** (`auth_events`): `login.succeeded`, `login.failed` (con el correo intentado y el motivo), `login.throttled` (rate limit, bloqueo por IP o por cuenta), `session.revoked` (motivo y quién), `session.refresh_reuse_detected`, `signup.requested`, `signup.verification_resent`, `signup.verified`, `password.reset_requested`, `password.reset` y `password.changed`. Nunca guarda contraseñas ni tokens
+- **Google y Apple** (fase 3): `POST /auth/google` y `POST /auth/apple` abren la misma sesión por dispositivo que el login con contraseña. Detalle en la sección siguiente
+- **Limpieza**: un job diario borra las sesiones vencidas o revocadas hace más de 30 días (con sus refresh tokens), los eventos de más de 90, los registros sin confirmar caducados (con sus enlaces) y los enlaces de recuperación vencidos o usados
 
-> **Legado:** `validate_auth0_user()` sigue presente en `presentation/dependencies/auth_deps.py` como camino alternativo cuando el token no lleva `iss: "lunance"`. El flujo activo es el propio; las variables `AUTH0_DOMAIN` y `AUTH0_AUDIENCE` continúan siendo obligatorias en `settings.py` únicamente por esa dependencia.
+### Iniciar sesión con Google y Apple
+
+- **Verificación del ID token** (`infrastructure/security/`): firma RS256 con las claves públicas del proveedor (`JwksCache`: se guardan lo que diga `Cache-Control: max-age`, como mucho un día; un `kid` desconocido vuelve a pedirlas, como mucho una vez por minuto; si el proveedor cae y no quedan claves vigentes → `503 AUTH_PROVIDER_UNAVAILABLE`), `iss`, `aud` contra todas las audiencias configuradas (`GOOGLE_CLIENT_IDS`: web, iOS, Android; `APPLE_CLIENT_IDS`: bundle ID y Services ID), `exp`/`iat` con 10 s de margen, `email_verified` y el `nonce`: si el token lo lleva, la app manda el valor en claro y el token debe llevar su SHA-256 (hex). Cualquier fallo responde `401 AUTH_INVALID_PROVIDER_TOKEN`; el motivo (`signature`, `audience`, `expired`, `nonce`…) solo va a `auth_events`
+- **Un solo uso**: tras la firma, el SHA-256 del token se apunta en Redis (`provider_token:<hash>`, hasta su `exp` + 2 min). Un token repetido responde `401` y se audita como `provider.token_replay`. Sin Redis → `503` (fail-closed, como el login)
+- **Cuenta** (`ExternalAccounts`): primero por `google_sub`/`apple_sub` (el correo del proveedor puede cambiar sin que importe). Si no, por correo: se vincula sola solo si el buzón lo administra el proveedor y nunca lo reasigna (Gmail/googlemail para Google; iCloud, me.com, mac.com y el relay privado `privaterelay.appleid.com` para Apple) o, con Google, si el correo es del dominio de Google Workspace de la cuenta (claim `hd`). Con cualquier otro dominio responde `409 AUTH_PROVIDER_LINK_REQUIRED` con los métodos de la cuenta en `details[0].input` (`["password"]`): hay que entrar como siempre y vincular desde ajustes. Una cuenta que ya tiene otra cuenta del mismo proveedor → `409 AUTH_PROVIDER_CONFLICT`. Al vincular se avisa por correo
+- **Alta**: sin cuenta, se crea con el correo ya verificado, sin contraseña y con un username generado del nombre (o de la parte local del correo; si no, `usuario`), sin acentos y en minúsculas, con sufijo `_NNNN` si está ocupado por una cuenta o apartado por un registro pendiente. Un registro pendiente del mismo correo se descarta. Dos altas simultáneas de la misma identidad: la que pierde la carrera (unicidad en MySQL) reintenta y entra en la cuenta creada. El username se cambia con `PATCH /auth/me`
+- **Apple**: con `authorization_code`, el código se canjea en `https://appleid.apple.com/auth/token` con el client ID del `aud` del token y un client secret JWT ES256 firmado con la clave `.p8` (`APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY`). Un código rechazado o de otro usuario invalida el login; si Apple no responde se entra igual y el token se obtiene en el siguiente login. El refresh token se guarda en `users.apple_refresh_token` cifrado con AES-256-GCM (clave derivada con HKDF de `APPLE_TOKEN_ENCRYPTION_KEY`, con la fila del usuario como dato asociado). `AppleAuthorizationRevoker.revoke_for_user` lo revoca en `https://appleid.apple.com/auth/revoke` (lo usará el borrado de cuenta)
+- **Notificaciones de Apple** (`POST /auth/apple/notifications`, JWT firmado como los identity tokens): `consent-revoked` cierra todas las sesiones (`apple_revoked`) y borra el refresh token; `account-delete`, además, desvincula (`apple_sub = NULL`); `email-disabled`/`email-enabled` solo se registran. Todo queda en `apple.notification`
+- **Vincular desde ajustes**: `POST /auth/providers/google|apple` (con sesión) acepta cualquier correo del proveedor, pero antes pide confirmar la identidad para que un access token robado no baste para meter un Google ajeno: la contraseña actual (`current_password`) o, si la cuenta no tiene, una sesión creada hace menos de 10 minutos (`RECENT_LOGIN_MAX_AGE`); si no, `403 AUTH_REAUTH_REQUIRED`. La comprobación va antes de gastar el ID token y una contraseña incorrecta queda en `login.failed` (`mode: link`); esa cuenta del proveedor no puede estar en otro usuario (`409 AUTH_PROVIDER_IN_USE`). `DELETE /auth/providers/{provider}` nunca deja la cuenta sin forma de entrar (`409 AUTH_LAST_LOGIN_METHOD`) y, con Apple, revoca su token
+- **Cuentas sin contraseña**: el login por correo responde `401 AUTH_INVALID_CREDENTIALS` como siempre (sin revelar nada); "Olvidé mi contraseña" sirve para crear la primera (el enlace prueba el buzón); `POST /auth/password/change` responde `409 AUTH_PASSWORD_NOT_SET`
+- **Proveedor apagado**: sin client IDs, el verificador no se construye y sus rutas responden `503 AUTH_PROVIDER_NOT_CONFIGURED`. La validación de settings de Apple (clave `.p8` EC P-256, clave de cifrado, y en PROD la `.p8` obligatoria) solo corre si Apple está encendido
+- **Auditoría**: `login.succeeded` lleva `method` (`password`, `google`, `apple`), `account_created` y `provider_linked`; `login.failed` lleva `method` y `reason`; además `signup.verified` (con `method`), `provider.linked` (`mode`: `email` o `manual`), `provider.unlinked`, `provider.token_replay`, `apple.notification` y `account.username_changed`. Nunca se guardan tokens
 
 ### Configuración CORS Basada en Entorno
 
@@ -1290,40 +1495,30 @@ Todas las respuestas incluyen cabeceras de seguridad (CSP, HSTS, X-Frame-Options
 
 ### Rate Limiting
 
-Protección contra abuso con límites configurables usando `fastapi-advanced-rate-limiter` (algoritmo Fixed Window):
-- **Por IP + ruta**: Clave compuesta `{ip}:{path}` para límites granulares por endpoint
-- **Límites en minutos/horas/días**: Ventanas configurables (desde 5/min hasta 1/día para endpoints de IA)
+Protección contra abuso con ventana fija sobre Redis (`INCR` + `EXPIRE` atómico por petición, en `infrastructure/rate_limiting/limiters.py`):
+- **Por usuario o IP + ruta**: clave `{usuario|ip}:{path}`. Autenticado cuenta por usuario; si no, por IP (IPv6 agrupado por /64)
+- **IP real detrás de un proxy**: `CLIENT_IP_HEADER` (p. ej. `CF-Connecting-IP`); configurarlo solo si el origen acepta tráfico únicamente de ese proxy
+- **Límites exactos**: `limiter_N_per_X` permite exactamente N peticiones por minuto, hora o día
+- **Si Redis no responde**: login, registro, verificación de correo y recuperación/cambio de contraseña responden `503` (`fail_closed=True`, y el bloqueo del login también falla cerrado); el resto deja pasar la petición y lo registra en el log
+- **Por buzón**: registro y reenvío comparten 5 correos por hora por correo, y "Olvidé mi contraseña" 3 por hora (al pasarlo responde `204` sin mandar nada). La clave es un hash del correo
 - **Deshabilitado en TEST**: El rate limiting se omite automáticamente cuando `ENVIRONMENT=TEST`
 - **Headers informativos**: `X-RateLimit-Remaining`, `Retry-After`
 
 ### JWT Token Validation
 
+Hay un solo camino para un access token (`presentation/dependencies/auth_deps.py`):
+
 ```python
-from fastapi import Depends, HTTPException
-from jose import jwt, JWTError
-
-async def get_current_user(token: str = Depends(oauth2_scheme)):
-    """
-    Valida el token JWT emitido por la propia API.
-
-    El token contiene:
-    - sub: UUID del usuario
-    - iss: "lunance" (distingue los tokens propios)
-    - iat / exp: Emisión y expiración
-    """
-    try:
-        payload = jwt.decode(
-            token,
-            settings.SECRET_KEY,
-            algorithms=[settings.ALGORITHM]  # HS256
-        )
-        user_uuid = payload.get("sub")
-        if user_uuid is None:
-            raise HTTPException(status_code=401, detail="Invalid token")
-        return payload
-    except JWTError:
-        raise HTTPException(status_code=401, detail="Invalid token")
+async def authenticate_access_token(token: str, db: AsyncSession) -> AccessContext:
+    claims = get_token_issuer().verify(token)  # firma EdDSA, iss, aud, exp, sub y sid
+    revocations = build_session_revocations(SQLAlchemySessionRepository(db))
+    if await revocations.is_revoked(claims.session_uuid):  # Redis y, si no, MySQL
+        raise SessionExpiredError()
+    user = await SQLAlchemyUserRepository(db).get_by_uuid(claims.user_uuid)
+    ...
 ```
+
+`get_current_active_user`, `get_user_dual_auth` (JWT o API key) y `require_scope` lo usan sin cambiar su firma.
 
 ## 🧪 Estrategia de Testing
 
@@ -1405,7 +1600,7 @@ sequenceDiagram
     CF->>Traefik: Proxy (TLS terminado)
     Traefik->>MW: HTTP Request
     MW->>MW: Asigna Correlation ID<br/>Logging de request
-    MW->>Auth: Valida JWT (HS256, iss lunance)
+    MW->>Auth: Valida JWT (EdDSA) y que su sesión (sid) no esté revocada
     Auth->>Endpoint: current_user inyectado
     Endpoint->>Endpoint: Valida Schema Pydantic
     Endpoint->>Handler: Command / Query
