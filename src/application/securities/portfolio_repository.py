@@ -17,6 +17,8 @@ class AccountBalance:
     account_type: AccountType
     currency: str
     balance: Decimal
+    # Solo en tarjetas de crédito: sin límite configurado no hay deuda que medir.
+    credit_limit: Decimal | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,8 +79,8 @@ class HoldingCoverage:
 class PortfolioReadRepository(ABC):
     @abstractmethod
     async def account_balances(self, user_id: int) -> list[AccountBalance]:
-        """Saldo disponible de cada cuenta del usuario (las tarjetas de crédito, en
-        negativo cuando hay deuda)."""
+        """Saldo disponible de cada cuenta del usuario. En una tarjeta de crédito es el
+        crédito sin usar, no la deuda: la deuda es `credit_limit - balance`."""
 
     @abstractmethod
     async def position_balances(self, user_id: int) -> list[PositionBalance]:

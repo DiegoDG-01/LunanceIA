@@ -15,6 +15,7 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
 from application.securities.portfolio_repository import (
+    AccountBalance,
     PortfolioReadRepository,
     PositionSeries,
 )
@@ -39,7 +40,8 @@ class PortfolioSummary:
     as_of: date
     # Disponible de las cuentas que no son tarjeta de crédito.
     cash: Decimal
-    # Saldo de las tarjetas de crédito: negativo cuando hay deuda.
+    # Deuda de las tarjetas de crédito, en negativo (el saldo de una tarjeta es su crédito
+    # disponible, no algo a favor del usuario).
     credit_cards: Decimal
     positions: Decimal
     securities: Decimal
@@ -58,6 +60,13 @@ class PortfolioDay:
     securities: Decimal
     total: Decimal
     complete: bool
+
+
+def _card_debt(account: AccountBalance) -> Decimal:
+    """Lo usado del límite. Sin límite configurado no hay nada que medir: cuenta cero."""
+    if not account.credit_limit or account.credit_limit <= 0:
+        return ZERO
+    return max(ZERO, account.credit_limit - max(ZERO, account.balance))
 
 
 class _Carry:
@@ -144,11 +153,12 @@ class PortfolioQueries:
 
         cash = credit_cards = ZERO
         for account in await self._read.account_balances(user_id):
-            value = await to_mxn(account.balance, account.currency, "Cuenta")
             if account.account_type is AccountType.CREDIT_CARD:
-                credit_cards += value
+                debt = _card_debt(account)
+                if debt:
+                    credit_cards -= await to_mxn(debt, account.currency, "Tarjeta")
             else:
-                cash += value
+                cash += await to_mxn(account.balance, account.currency, "Cuenta")
 
         positions = ZERO
         for position in await self._read.position_balances(user_id):

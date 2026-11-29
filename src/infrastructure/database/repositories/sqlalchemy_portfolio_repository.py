@@ -15,6 +15,7 @@ from application.securities.portfolio_repository import (
 from domain.objects.enums import HoldingStatus, PositionStatus
 from infrastructure.database.models import (
     AccountModel,
+    CreditCardSettingsModel,
     HoldingSnapshotModel,
     InvestmentPositionModel,
     InvestmentYieldModel,
@@ -41,12 +42,25 @@ class SQLAlchemyPortfolioReadRepository(PortfolioReadRepository):
     async def account_balances(self, user_id: int) -> list[AccountBalance]:
         result = await self.db.execute(
             select(
-                AccountModel.type, AccountModel.currency, AccountModel.current_balance
-            ).where(AccountModel.user_id == user_id)
+                AccountModel.type,
+                AccountModel.currency,
+                AccountModel.current_balance,
+                CreditCardSettingsModel.credit_limit,
+            )
+            .outerjoin(
+                CreditCardSettingsModel,
+                CreditCardSettingsModel.account_id == AccountModel.id,
+            )
+            .where(AccountModel.user_id == user_id)
         )
         return [
-            AccountBalance(account_type=t, currency=c, balance=_decimal(b))
-            for t, c, b in result.all()
+            AccountBalance(
+                account_type=t,
+                currency=c,
+                balance=_decimal(b),
+                credit_limit=None if limit is None else _decimal(limit),
+            )
+            for t, c, b, limit in result.all()
         ]
 
     async def position_balances(self, user_id: int) -> list[PositionBalance]:

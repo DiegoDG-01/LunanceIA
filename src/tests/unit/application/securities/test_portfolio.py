@@ -12,7 +12,11 @@ from domain.objects.enums import (
     PositionType,
     TradeType,
 )
-from infrastructure.database.models import InvestmentPositionModel, InvestmentYieldModel
+from infrastructure.database.models import (
+    CreditCardSettingsModel,
+    InvestmentPositionModel,
+    InvestmentYieldModel,
+)
 from infrastructure.database.repositories.sqlalchemy_currency_demand_repository import (
     SQLAlchemyCurrencyDemandRepository,
 )
@@ -83,6 +87,18 @@ async def make_position(
     return position.id
 
 
+async def make_card_limit(env, account, limit: str) -> None:
+    env.db.add(
+        CreditCardSettingsModel(
+            account_id=account.id,
+            billing_cycle_day=1,
+            payment_due_day=20,
+            credit_limit=D(limit),
+        )
+    )
+    await env.db.flush()
+
+
 async def fx(env, rates: dict[date, str], base="USD"):
     await env.fx.save_many(
         [
@@ -104,7 +120,9 @@ class TestSummary:
     ):
         await env.record(account, walmex, day=3, quantity=D("10"), price=D("50"))
         await price(env, walmex, 13, "56")
-        await make_account(env, balance="-1200", kind=AccountType.CREDIT_CARD)
+        # Límite 5,000 con 3,800 disponibles: se deben 1,200. El disponible no suma.
+        card = await make_account(env, balance="3800", kind=AccountType.CREDIT_CARD)
+        await make_card_limit(env, card, "5000")
         dollars = await make_account(env, balance="300", currency="USD")
         aapl = await make_instrument(env, "AAPL", Market.US, "USD")
         await env.record(dollars, aapl, day=3, quantity=D("1"), price=D("100"))
@@ -127,6 +145,15 @@ class TestSummary:
             "Cuenta: sin tipo de cambio EUR/MXN",
             "AAPL: sin precio guardado",
         }
+
+    async def test_card_without_limit_or_unused_owes_nothing(self, env):
+        await make_account(env, balance="900", kind=AccountType.CREDIT_CARD)
+        unused = await make_account(env, balance="5000", kind=AccountType.CREDIT_CARD)
+        await make_card_limit(env, unused, "5000")
+
+        summary = await portfolio(env).summary(USER_ID)
+
+        assert summary.credit_cards == 0 and summary.net_worth == 0
 
     async def test_empty_user(self, env):
         summary = await portfolio(env).summary(USER_ID)
