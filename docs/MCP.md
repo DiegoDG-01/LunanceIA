@@ -91,13 +91,18 @@ disponible: las operaciones de **lectura** requieren el scope `:read` del recurs
 > moneda (`409 TRANSFER_CURRENCY_MISMATCH`). `get_portfolio` es lo único que junta todo,
 > convertido a pesos.
 >
-> Los **briefs de mercado** son resúmenes de noticias que genera un bot de IA (n8n) sobre
-> los valores del usuario. El bot los sube por la API (`PUT /briefs/{id}/`, scope
-> `briefs:write`) y el agente los lee por MCP con una key que solo tenga `briefs:read`,
-> así que no puede borrarlos. El contenido se guarda tal cual lo mandó el bot. `list_briefs`
-> devuelve solo metadatos; para analizar, `get_latest_brief` o `get_brief` traen el
-> JSON completo (unos 8 mil tokens) y el agente lo cruza con `get_portfolio` y las tenencias.
-> `delete_brief` pide confirmación explícita del usuario y es permanente.
+> Un **brief de mercado** es un JSON con un resumen de noticias que genera una automatización
+> del usuario (por ejemplo, Claude revisa las noticias y las manda por correo, y n8n sube el
+> adjunto con `PUT /briefs/{id}/`, scope `briefs:write`). Lunance lo guarda tal cual: **la
+> estructura es libre** y solo `id`, `date`, `generated_at` y `schema_version` son
+> obligatorios. El agente lo lee por MCP con una key que solo tenga `briefs:read`, así que
+> no puede borrarlo. `list_briefs` devuelve solo metadatos; `get_latest_brief` y `get_brief`
+> traen el JSON completo (un brief real pesa unos 8 mil tokens) y el agente lo cruza con
+> `get_portfolio` y las tenencias (scope `investments:read`). Como la estructura la define
+> quien lo genera, las tools no asumen campos: el agente lee primero las claves del
+> `payload`. `delete_brief` pide confirmación explícita del usuario y es permanente. El flujo
+> completo, un ejemplo de estructura y la configuración de n8n están en
+> [API_USAGE.md](API_USAGE.md#-briefs-de-mercado---apiv2briefs).
 >
 > Un **apartado de inversión** vive dentro de una cuenta y genera rendimientos (a la
 > vista o a plazo fijo). El dinero apartado no cuenta en el saldo disponible: para

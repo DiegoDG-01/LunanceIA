@@ -1591,14 +1591,13 @@ def _validate_brief_id(value: str) -> str | None:
 
 @mcp.tool()
 async def get_latest_brief(ctx: Context) -> str:
-    """Devuelve el brief de mercado más reciente: el resumen de noticias que generó un
-    bot de IA sobre los valores del usuario, con su contenido completo en 'payload'.
-    Estructura del payload: 'executive_summary'; 'assets' (uno por ticker, con 'bias' y
-    'news' que traen level, impact.direction/magnitude/horizon, confirmed y sources);
-    'macro_factors' y 'upcoming_events' (con 'affected_tickers'). Para analizar, cruza
-    los tickers con las tenencias y el portafolio del usuario, y da más peso a lo que
-    tiene 'confirmed': true. Es un análisis automático de noticias, no asesoría
-    financiera."""
+    """Devuelve el brief de mercado más reciente: un resumen de noticias que generó una
+    automatización del usuario, con su contenido completo en 'payload'. La estructura del
+    payload la define quien lo genera (solo 'id', 'date', 'generated_at' y
+    'schema_version' son fijos): lee primero sus claves y su 'schema_version' y no asumas
+    campos. Para analizar, cruza los valores que menciona con las tenencias y el
+    portafolio del usuario, y distingue lo confirmado de lo que es solo una expectativa si
+    el brief lo indica. Es un análisis automático de noticias, no asesoría financiera."""
     return await request_api("GET", "/briefs/latest/", get_api_key(ctx))
 
 
@@ -1630,8 +1629,8 @@ async def list_briefs(
 @mcp.tool()
 async def get_brief(ctx: Context, brief_id: str) -> str:
     """Devuelve un brief de mercado por su id (el que muestra list_briefs, p. ej.
-    N8N-BRIEF-STOCK-20261128-2224) con su contenido completo en 'payload'. Misma
-    estructura que get_latest_brief."""
+    N8N-BRIEF-STOCK-20261128-2224) con su contenido completo en 'payload'. Mismas
+    reglas que get_latest_brief: la estructura la define quien lo generó."""
     if error := _validate_brief_id(brief_id):
         return error
     return await request_api("GET", f"/briefs/{brief_id}/", get_api_key(ctx))

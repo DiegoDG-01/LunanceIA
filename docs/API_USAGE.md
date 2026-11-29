@@ -2433,18 +2433,101 @@ Borra los dos movimientos y revierte ambos saldos.
 
 ### 📰 Briefs de Mercado - `/api/v2/briefs/`
 
-Resúmenes de noticias de mercado que genera un bot de IA (por ejemplo, un flujo de n8n) sobre los valores del usuario. El bot los **sube** y una IA los **lee por MCP** para cruzarlos con el portafolio. La lectura requiere el scope `briefs:read`; subir y eliminar, `briefs:write`. Lo recomendable es una key de solo escritura para el bot y una de solo lectura para la IA, que así no puede borrar nada.
+Un **brief** es un documento JSON con un resumen de noticias de mercado (qué pasó, qué valores toca, si presiona al alza o a la baja y qué tan importante es). Lunance **solo lo guarda y lo devuelve**: no lo interpreta. Eso lo hace una IA que lo lee por MCP y lo cruza con tus tenencias y tu portafolio.
 
-El contenido se guarda **tal cual** (también los campos que el servidor no conoce). El servidor solo exige cuatro campos y valida su formato:
+La idea es que **cada quien genere su propia estructura**: el servidor no impone qué campos trae el resumen, solo guarda el JSON tal cual lo recibe y lo devuelve sin cambios. La lectura requiere el scope `briefs:read`; subir y eliminar, `briefs:write`. Lo recomendable es una key de solo escritura para la automatización que sube y una de solo lectura para la IA, que así no puede borrar nada.
+
+#### Flujo de referencia
+
+Así lo usa el autor del proyecto; cada paso se puede reemplazar por lo que prefieras:
+
+```
+Claude (tarea programada)          n8n                              Lunance                 Claude (MCP)
+revisa las noticias y        lee el correo, extrae el      guarda el JSON en         recupera el brief y lo
+genera el JSON, lo envía  →  adjunto y hace PUT        →   market_briefs         →   cruza con tus tenencias
+a tu correo                  /briefs/{id}/                 (PUT, scope write)        (get_latest_brief, scope read)
+```
+
+1. Una tarea programada de **Claude** revisa las noticias del mercado y genera el brief como un archivo `.json`, que se envía a tu correo.
+2. **n8n** lee ese correo, extrae el adjunto y lo sube a Lunance con `PUT /briefs/{id}/` (ver "Subir desde n8n" más abajo).
+3. Cuando lo necesites, **Claude** consulta los briefs por MCP (`get_latest_brief`, `list_briefs`, `get_brief`) y los cruza con `get_portfolio` y tus tenencias: "¿qué del brief de hoy afecta a lo que tengo?", "¿qué cambió respecto a ayer?".
+
+Cualquier otro generador sirve (un script, otro LLM, un flujo distinto): basta con que haga el `PUT` con la estructura de abajo.
+
+#### Estructura del JSON
+
+El servidor solo exige **cuatro campos** y valida su formato. Todo lo demás es libre: se guarda y se devuelve sin cambios.
 
 | Campo | Formato |
 |-------|---------|
 | `id` | Texto, igual al de la URL (1-100 caracteres: letras, números, `.`, `_` y `-`). `latest` está reservado |
 | `date` | `YYYY-MM-DD` |
 | `generated_at` | Fecha y hora ISO 8601. Se guarda en UTC; la hora original queda en el contenido |
-| `schema_version` | Texto |
+| `schema_version` | Texto. Úsalo para versionar tu propia estructura |
 
-Además de esos, si el JSON trae `portfolio_max_priority` y `counts`, se guardan aparte para listar sin abrir el contenido. Tamaño máximo: 1 MB.
+Opcionalmente, si el JSON trae `portfolio_max_priority` (texto) y `counts` (objeto), se guardan aparte para mostrarlos en el listado sin abrir el contenido. Tamaño máximo: 1 MB.
+
+**Ejemplo mínimo** (las claves `resumen` y `noticias` son inventadas: pon las que quieras):
+
+```json
+{
+  "id": "MI-BRIEF-20261129-0800",
+  "date": "2026-11-29",
+  "generated_at": "2026-11-29T08:00:00-06:00",
+  "schema_version": "1.0",
+  "resumen": "Semana de alzas en tecnología; la Fed decide el 9 de diciembre.",
+  "noticias": [
+    {
+      "ticker": "VT",
+      "direccion": "baja",
+      "importancia": "media",
+      "texto": "El mercado descuenta un alza de tasas en la reunión de diciembre."
+    }
+  ]
+}
+```
+
+**Estructura de referencia** (la que usa el autor; es una opción, no un requisito): un resumen ejecutivo y un bloque por ticker con sus noticias, cada una con `level` (crítica, importante o informativa), `impact` (`direction` alza o baja, `magnitude`, `mechanism`), `horizon`, `confirmed` y `sources`, además de `macro_factors` y `upcoming_events` con los tickers que afectan.
+
+**Para que la IA aproveche bien el brief**, conviene que tu estructura:
+- use los mismos símbolos que tus tenencias (`VT`, `AAPL`…), para poder cruzarlos;
+- diga en cada noticia el sentido del efecto (alza o baja), su importancia y su horizonte;
+- distinga lo confirmado de lo que es solo una expectativa;
+- guarde las fuentes (URL);
+- mantenga las mismas claves de un día a otro, para poder comparar briefs.
+
+#### Subir desde n8n
+
+Si el brief llega como archivo adjunto de un correo, el flujo es: nodo que lee el correo y extrae adjuntos → **Extract From File** → **HTTP Request**.
+
+**Extract From File**
+- Operation: *Extract From JSON*
+- Input Binary Field: `data`
+- Destination Output Field: `data` (el brief queda en `$json.data`; si tu versión lo deja en otra clave, usa esa)
+
+**HTTP Request**
+
+| Campo | Valor |
+|---|---|
+| Method | `PUT` |
+| URL | `https://TU-API/api/v2/briefs/{{ $json.data.id }}/` (con la `/` final) |
+| Authentication | *Generic Credential Type* → *Header Auth*, con **Name** `X-API-Key` y **Value** la key `moon_...` con `briefs:write` |
+| Send Body | activado; *Body Content Type* `JSON`; *Specify Body* `Using JSON` |
+| JSON | `{{ JSON.stringify($json.data) }}` |
+
+- El id de la URL sale del propio archivo, así que siempre coincide con el `id` del JSON (si no coinciden, responde `400`).
+- Es seguro activar *Retry On Fail*: subir el mismo `id` otra vez reemplaza el brief y no lo duplica.
+- Si n8n y la API están en redes distintas, usa la URL pública de la API.
+
+#### Leer desde Claude (MCP)
+
+Conecta el MCP de Lunance con una API key que tenga `briefs:read` (ver [MCP.md](MCP.md)). Para cruzar los briefs con lo que tienes, esa key también necesita `investments:read`, que es el scope de `get_portfolio` y de las tenencias. Ejemplos de lo que puedes pedirle:
+
+- "Dame el último brief y dime qué afecta a mis tenencias."
+- "Compara el brief de hoy con el de ayer: ¿qué cambió?"
+- "Lista los briefs de noviembre."
+
+Si quieres que también pueda borrar, la key necesita además `briefs:write`.
 
 #### Subir un Brief
 ```bash
