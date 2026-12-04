@@ -116,17 +116,49 @@ class TestModelFactory:
         monkeypatch.setattr(settings, "BRIEF_AI_PROVIDER", "test")
         assert isinstance(build_brief_writer(), UnconfiguredBriefWriter)
 
-    @pytest.mark.parametrize("provider", ["deepseek", "ollama"])
-    async def test_providers_without_native_search_are_rejected(
-        self, monkeypatch, provider
-    ):
-        monkeypatch.setattr(settings, "BRIEF_AI_PROVIDER", provider)
+    async def test_providers_without_server_search_are_rejected(self, monkeypatch):
+        monkeypatch.setattr(settings, "BRIEF_AI_PROVIDER", "ollama")
         writer = build_brief_writer()
         assert isinstance(writer, UnconfiguredBriefWriter)
         with pytest.raises(BriefWriterConfigError, match="BRIEF_AI_PROVIDER"):
             await writer.write(request("AAA"))
 
-    @pytest.mark.parametrize("provider", ["google-gla", "anthropic", "openai"])
+    def test_only_the_model_can_be_overridden(self, monkeypatch):
+        monkeypatch.setattr(settings, "AI_PROVIDER", "deepseek")
+        monkeypatch.setattr(settings, "AI_MODEL_ID", "deepseek-v4-pro")
+        monkeypatch.setattr(settings, "AI_API_KEY", "global-key")
+        monkeypatch.setattr(settings, "BRIEF_AI_PROVIDER", "")
+        monkeypatch.setattr(settings, "BRIEF_AI_MODEL_ID", "deepseek-flash")
+        monkeypatch.setattr(settings, "BRIEF_AI_API_KEY", SecretStr(""))
+        config = brief_model_config()
+        assert (config.provider, config.model_id, config.api_key) == (
+            "deepseek",
+            "deepseek-flash",
+            "global-key",
+        )
+        # Otro proveedor no hereda la key del global.
+        monkeypatch.setattr(settings, "BRIEF_AI_PROVIDER", "anthropic")
+        assert brief_model_config().api_key == ""
+
+    async def test_deepseek_declares_its_server_tools_and_plain_text(self):
+        bodies: list[dict] = []
+
+        def respond(messages, info: AgentInfo) -> ModelResponse:
+            bodies.append(dict(info.model_settings or {}))
+            assert info.function_tools == []
+            assert list(info.model_request_parameters.native_tools) == []
+            return ModelResponse(parts=[TextPart(_draft_json(info))])
+
+        writer = PydanticAIBriefWriter(FunctionModel(respond), "m", provider="deepseek")
+        await writer.write(request("AAA"))
+        extra = bodies[0]["extra_body"]
+        assert [t["type"] for t in extra["tools"]] == [
+            "deepseek_web_search",
+            "deepseek_read_url",
+        ]
+        assert extra["response_format"] == {"type": "text"}
+
+    @pytest.mark.parametrize("provider", ["google-gla", "anthropic", "openai", "deepseek"])
     def test_providers_with_native_search(self, monkeypatch, provider):
         monkeypatch.setattr(settings, "BRIEF_AI_PROVIDER", provider)
         monkeypatch.setattr(settings, "BRIEF_AI_MODEL_ID", "some-model")

@@ -1,9 +1,14 @@
 """Redacta el brief con un modelo de pydantic-ai y su búsqueda web propia.
 
-Solo proveedores con búsqueda nativa (Gemini, Anthropic, OpenAI Responses): el modelo busca
-y lee las noticias desde su propia infraestructura. No hay respaldo local; un proveedor sin
-búsqueda (DeepSeek, Ollama) termina la corrida en CONFIG_ERROR con el motivo. Leer páginas
-es opcional: OpenAI no tiene lector nativo y se arregla con lo que trae la búsqueda.
+Solo proveedores con búsqueda del lado de su servidor: el modelo busca y lee las noticias
+desde su propia infraestructura; Lunance nunca busca por su cuenta. Un proveedor sin
+búsqueda (Ollama) termina la corrida en CONFIG_ERROR con el motivo.
+
+- Gemini, Anthropic y OpenAI Responses: herramientas nativas de pydantic-ai. Leer páginas
+  es opcional (OpenAI no tiene lector y se arregla con lo que trae la búsqueda).
+- DeepSeek: pydantic-ai no conoce sus herramientas `deepseek_web_search` y
+  `deepseek_read_url`, así que se declaran en el cuerpo de la petición. Solo funcionan con
+  `deepseek-flash` (con otro modelo DeepSeek responde 400 y lo dice).
 
 La salida se pide como JSON en texto (`PromptedOutput`) y no como llamada a herramienta:
 así sirve también con modelos que no permiten combinar su búsqueda propia con
@@ -32,6 +37,7 @@ from pydantic_ai.exceptions import (
 )
 from pydantic_ai.models import Model
 from pydantic_ai.native_tools import WebFetchTool
+from pydantic_ai.settings import ModelSettings
 from pydantic_ai.usage import RunUsage, UsageLimits
 
 from application.briefs.generation.draft import BriefDraft
@@ -62,19 +68,28 @@ MAX_REQUESTS_PER_BRIEF = 60
 OUTPUT_RETRIES = 2
 # Proveedores cuya API trae búsqueda web propia (pydantic-ai la usa como herramienta nativa).
 NATIVE_SEARCH_PROVIDERS = frozenset(
-    {AIProvider.GOOGLE, AIProvider.ANTHROPIC, AIProvider.OPENAI}
+    {AIProvider.GOOGLE, AIProvider.ANTHROPIC, AIProvider.OPENAI, AIProvider.DEEPSEEK}
 )
+DEEPSEEK_SERVER_TOOLS = [
+    {"type": "deepseek_web_search"},
+    {"type": "deepseek_read_url"},
+]
+MAX_ERROR_DETAIL = 300
 
 
 def brief_model_config() -> AIModelConfig:
-    """`BRIEF_AI_*` si está configurado; si no, el modelo global (`AI_*`)."""
-    if not settings.BRIEF_AI_PROVIDER:
-        return default_model_config()
+    """Cada `BRIEF_AI_*` vacío toma el valor de `AI_*`: con el mismo proveedor basta con
+    `BRIEF_AI_MODEL_ID` (p. ej. deepseek-v4-pro para gastos y deepseek-flash para briefs).
+    La key y la URL solo se heredan si el proveedor es el mismo."""
+    base = default_model_config()
+    provider = settings.BRIEF_AI_PROVIDER or base.provider
+    same_provider = provider == base.provider
     return AIModelConfig(
-        provider=settings.BRIEF_AI_PROVIDER,
-        model_id=settings.BRIEF_AI_MODEL_ID or settings.AI_MODEL_ID,
-        api_key=settings.BRIEF_AI_API_KEY.get_secret_value(),
-        base_url=settings.BRIEF_AI_BASE_URL,
+        provider=provider,
+        model_id=settings.BRIEF_AI_MODEL_ID or base.model_id,
+        api_key=settings.BRIEF_AI_API_KEY.get_secret_value()
+        or (base.api_key if same_provider else ""),
+        base_url=settings.BRIEF_AI_BASE_URL or (base.base_url if same_provider else ""),
     )
 
 
@@ -99,13 +114,14 @@ def _translate(error: Exception) -> BriefWriterError:
             f"Error pasajero del proveedor: {error}", retryable=True
         )
     if isinstance(error, ModelHTTPError):
+        detail = str(error.body or error)[:MAX_ERROR_DETAIL]
         if error.status_code in (401, 403, 404):
             return BriefWriterConfigError(
-                f"El proveedor rechazó la configuración ({error.status_code})"
+                f"El proveedor rechazó la configuración ({error.status_code}): {detail}"
             )
         retryable = error.status_code == 429 or error.status_code >= 500
         return BriefWriterError(
-            f"El proveedor respondió {error.status_code}", retryable=retryable
+            f"El proveedor respondió {error.status_code}: {detail}", retryable=retryable
         )
     if isinstance(error, UsageLimitExceeded):
         return BriefWriterError(
@@ -119,18 +135,33 @@ def _translate(error: Exception) -> BriefWriterError:
 
 
 class PydanticAIBriefWriter:
-    def __init__(self, model: Model, model_name: str) -> None:
+    def __init__(self, model: Model, model_name: str, provider: str = "") -> None:
         self._model_name = model_name
+        if provider == AIProvider.DEEPSEEK:
+            capabilities = []
+            # pydantic-ai pide el JSON con `response_format: json_object`, que DeepSeek
+            # rechaza junto con sus herramientas de búsqueda: se fuerza a texto y el JSON
+            # se valida igual al leer la respuesta (`PromptedOutput`).
+            model_settings: ModelSettings = {
+                "extra_body": {
+                    "tools": DEEPSEEK_SERVER_TOOLS,
+                    "response_format": {"type": "text"},
+                }
+            }
+        else:
+            # Sin `local`: si el modelo no busca por sí mismo, la corrida falla en vez de
+            # buscar desde este servidor.
+            capabilities = [
+                WebSearch(local=False),
+                WebFetch(native=WebFetchTool(optional=True), local=False),
+            ]
+            model_settings = {}
         self._agent: Agent[None, BriefDraft] = Agent(
             model,
             output_type=PromptedOutput(BriefDraft),
             instructions=SYSTEM_PROMPT,
-            capabilities=[
-                # Sin `local`: si el modelo no busca por sí mismo, la corrida falla en vez de
-                # buscar desde este servidor.
-                WebSearch(local=False),
-                WebFetch(native=WebFetchTool(optional=True), local=False),
-            ],
+            capabilities=capabilities,
+            model_settings=model_settings,
             retries=OUTPUT_RETRIES,
         )
 
@@ -197,4 +228,6 @@ def build_brief_writer() -> PydanticAIBriefWriter | UnconfiguredBriefWriter:
         return UnconfiguredBriefWriter(
             f"El proveedor '{config.provider}' no genera briefs"
         )
-    return PydanticAIBriefWriter(model, f"{config.provider}:{config.model_id}")
+    return PydanticAIBriefWriter(
+        model, f"{config.provider}:{config.model_id}", provider=config.provider
+    )

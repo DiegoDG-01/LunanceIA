@@ -2627,7 +2627,7 @@ Viene **apagada**. La enciende quien hospeda la instancia, porque usa su API key
 | `BRIEF_MAX_ASSETS` | `15` | Activos por brief, los de más peso primero |
 | `BRIEF_MANUAL_DAILY_LIMIT` | `3` | Generaciones a mano por usuario por día |
 
-**Modelos:** solo proveedores con búsqueda web propia: `google-gla`, `anthropic` u `openai`. El modelo busca y lee las noticias desde su propia infraestructura; Lunance no hace búsquedas por su cuenta. Con `deepseek` u `ollama` la corrida termina en `CONFIG_ERROR` y el `error` lo explica; si usas uno de ellos para lo demás, pon un proveedor con búsqueda solo en `BRIEF_AI_PROVIDER`. Al modelo solo se le manda el símbolo, el nombre y el mercado de cada valor: nunca cantidades ni montos.
+**Modelos:** solo proveedores que buscan en la web desde su propio servidor: `google-gla`, `anthropic`, `openai` y `deepseek` (con `deepseek-flash`, el único modelo de DeepSeek con sus herramientas `deepseek_web_search` y `deepseek_read_url`). Lunance nunca busca por su cuenta. Con `ollama` la corrida termina en `CONFIG_ERROR` y el `error` lo explica. Cada `BRIEF_AI_*` vacío toma el valor de `AI_*`: si usas `deepseek-v4-pro` para lo demás, basta con `BRIEF_AI_MODEL_ID=deepseek-flash`. Al modelo solo se le manda el símbolo, el nombre y el mercado de cada valor: nunca cantidades ni montos.
 
 **Si la computadora estaba apagada** a la hora del cron, la generación corre al encender (hasta 6 horas tarde) y una sola vez. Una corrida que se corta por un reinicio queda como `FAILED` al arrancar.
 
