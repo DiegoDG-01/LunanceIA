@@ -96,14 +96,16 @@ class BriefGenerator:
                 run, BriefRunStatus.CONFIG_ERROR, str(error), error.usage
             )
             logger.error(
-                "Brief generation misconfigured",
-                extra={"user_id": run.user_id, "detail": str(error)},
+                "Brief generation misconfigured: %s",
+                error,
+                extra={"user_id": run.user_id, "run_uuid": run.uuid},
             )
         except BriefWriterError as error:
             run = self._finish(run, BriefRunStatus.FAILED, str(error), error.usage)
             logger.warning(
-                "Brief generation failed",
-                extra={"user_id": run.user_id, "detail": str(error)},
+                "Brief generation failed: %s",
+                error,
+                extra={"user_id": run.user_id, "run_uuid": run.uuid},
             )
         except Exception:
             logger.exception("Brief generation crashed", extra={"user_id": run.user_id})
@@ -196,7 +198,7 @@ class BriefGenerator:
         built = build_brief(request, result.draft, by_ticker)
         for note in built.notes:
             logger.info(
-                "Brief draft adjusted", extra={"user_id": run.user_id, "detail": note}
+                "Brief draft adjusted: %s", note, extra={"user_id": run.user_id}
             )
         saved = await self._upsert.handle(
             UpsertMarketBriefCommand(

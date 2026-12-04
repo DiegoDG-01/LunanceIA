@@ -1,8 +1,9 @@
-"""Redacta el brief con un modelo de pydantic-ai y búsqueda web.
+"""Redacta el brief con un modelo de pydantic-ai y su búsqueda web propia.
 
-La búsqueda funciona con cualquier modelo que sepa usar herramientas: si el modelo tiene
-búsqueda propia (Gemini, OpenAI Responses, Anthropic) se usa esa; si no (Ollama, DeepSeek),
-pydantic-ai la reemplaza con DuckDuckGo y un lector de páginas local.
+Solo proveedores con búsqueda nativa (Gemini, Anthropic, OpenAI Responses): el modelo busca
+y lee las noticias desde su propia infraestructura. No hay respaldo local; un proveedor sin
+búsqueda (DeepSeek, Ollama) termina la corrida en CONFIG_ERROR con el motivo. Leer páginas
+es opcional: OpenAI no tiene lector nativo y se arregla con lo que trae la búsqueda.
 
 La salida se pide como JSON en texto (`PromptedOutput`) y no como llamada a herramienta:
 así sirve también con modelos que no permiten combinar su búsqueda propia con
@@ -30,7 +31,8 @@ from pydantic_ai.exceptions import (
     UserError,
 )
 from pydantic_ai.models import Model
-from pydantic_ai.usage import UsageLimits
+from pydantic_ai.native_tools import WebFetchTool
+from pydantic_ai.usage import RunUsage, UsageLimits
 
 from application.briefs.generation.draft import BriefDraft
 from application.briefs.generation.prompt import SYSTEM_PROMPT, user_prompt
@@ -44,6 +46,7 @@ from application.interfaces.brief_writer import (
 from infrastructure.config.settings import settings
 from infrastructure.external_services.agents.model_factory import (
     AIModelConfig,
+    AIProvider,
     build_model,
     default_model_config,
 )
@@ -57,6 +60,10 @@ os.environ.setdefault("PYDANTIC_AI_NO_BANNER", "1")
 # corta un ciclo que se alargue y con eso el costo.
 MAX_REQUESTS_PER_BRIEF = 60
 OUTPUT_RETRIES = 2
+# Proveedores cuya API trae búsqueda web propia (pydantic-ai la usa como herramienta nativa).
+NATIVE_SEARCH_PROVIDERS = frozenset(
+    {AIProvider.GOOGLE, AIProvider.ANTHROPIC, AIProvider.OPENAI}
+)
 
 
 def brief_model_config() -> AIModelConfig:
@@ -118,7 +125,12 @@ class PydanticAIBriefWriter:
             model,
             output_type=PromptedOutput(BriefDraft),
             instructions=SYSTEM_PROMPT,
-            capabilities=[WebSearch(local=True), WebFetch(local=True)],
+            capabilities=[
+                # Sin `local`: si el modelo no busca por sí mismo, la corrida falla en vez de
+                # buscar desde este servidor.
+                WebSearch(local=False),
+                WebFetch(native=WebFetchTool(optional=True), local=False),
+            ],
             retries=OUTPUT_RETRIES,
         )
 
@@ -127,23 +139,29 @@ class PydanticAIBriefWriter:
         return self._model_name
 
     async def write(self, request: BriefRequest) -> BriefWriterResult:
+        # Se pasa desde fuera para conservar los tokens aunque la corrida falle.
+        usage = RunUsage()
         try:
             result = await self._agent.run(
                 user_prompt(request),
+                usage=usage,
                 usage_limits=UsageLimits(request_limit=MAX_REQUESTS_PER_BRIEF),
             )
         except Exception as error:
-            raise _translate(error) from error
-        usage = result.usage
+            translated = _translate(error)
+            translated.usage = _usage(usage)
+            raise translated from error
         return BriefWriterResult(
-            draft=result.output,
-            usage=BriefWriterUsage(
-                input_tokens=usage.input_tokens or 0,
-                output_tokens=usage.output_tokens or 0,
-                requests=usage.requests or 0,
-            ),
-            model_name=self._model_name,
+            draft=result.output, usage=_usage(usage), model_name=self._model_name
         )
+
+
+def _usage(usage: RunUsage) -> BriefWriterUsage:
+    return BriefWriterUsage(
+        input_tokens=usage.input_tokens or 0,
+        output_tokens=usage.output_tokens or 0,
+        requests=usage.requests or 0,
+    )
 
 
 class UnconfiguredBriefWriter:
@@ -162,6 +180,13 @@ class UnconfiguredBriefWriter:
 
 def build_brief_writer() -> PydanticAIBriefWriter | UnconfiguredBriefWriter:
     config = brief_model_config()
+    if config.provider not in NATIVE_SEARCH_PROVIDERS:
+        allowed = ", ".join(sorted(NATIVE_SEARCH_PROVIDERS))
+        return UnconfiguredBriefWriter(
+            f"El proveedor '{config.provider}' no tiene búsqueda web propia. Para generar "
+            f"briefs configura BRIEF_AI_PROVIDER con uno de: {allowed} (AI_PROVIDER puede "
+            "seguir con el que usas para lo demás)."
+        )
     try:
         model = build_model(config)
     # Cada proveedor falla distinto al construirse (key faltante, cliente ausente): lo

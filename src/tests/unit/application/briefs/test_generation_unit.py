@@ -5,6 +5,7 @@ from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
 import pytest
+from pydantic import SecretStr
 from pydantic_ai.exceptions import ModelHTTPError
 from pydantic_ai.messages import ModelResponse, TextPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
@@ -114,6 +115,23 @@ class TestModelFactory:
     def test_unbuildable_model_gives_a_config_error_writer(self, monkeypatch):
         monkeypatch.setattr(settings, "BRIEF_AI_PROVIDER", "test")
         assert isinstance(build_brief_writer(), UnconfiguredBriefWriter)
+
+    @pytest.mark.parametrize("provider", ["deepseek", "ollama"])
+    async def test_providers_without_native_search_are_rejected(
+        self, monkeypatch, provider
+    ):
+        monkeypatch.setattr(settings, "BRIEF_AI_PROVIDER", provider)
+        writer = build_brief_writer()
+        assert isinstance(writer, UnconfiguredBriefWriter)
+        with pytest.raises(BriefWriterConfigError, match="BRIEF_AI_PROVIDER"):
+            await writer.write(request("AAA"))
+
+    @pytest.mark.parametrize("provider", ["google-gla", "anthropic", "openai"])
+    def test_providers_with_native_search(self, monkeypatch, provider):
+        monkeypatch.setattr(settings, "BRIEF_AI_PROVIDER", provider)
+        monkeypatch.setattr(settings, "BRIEF_AI_MODEL_ID", "some-model")
+        monkeypatch.setattr(settings, "BRIEF_AI_API_KEY", SecretStr("key"))
+        assert isinstance(build_brief_writer(), PydanticAIBriefWriter)
 
 
 class TestBuilder:
@@ -226,6 +244,34 @@ class TestWriter:
             await PydanticAIBriefWriter(FunctionModel(respond), "m").write(request("AAA"))
         assert not raised.value.retryable
         assert len(calls) == writer_module.OUTPUT_RETRIES + 1
+        # Los tokens de una corrida fallida también se cuentan.
+        assert raised.value.usage.requests == len(calls)
+
+    async def test_uses_the_model_search_never_a_local_one(self):
+        seen: list[AgentInfo] = []
+
+        def respond(messages, info: AgentInfo) -> ModelResponse:
+            seen.append(info)
+            return ModelResponse(parts=[TextPart(_draft_json(info))])
+
+        await PydanticAIBriefWriter(FunctionModel(respond), "m").write(request("AAA"))
+        [info] = seen
+        assert info.function_tools == []
+        kinds = {t.kind for t in info.model_request_parameters.native_tools}
+        assert kinds == {"web_search", "web_fetch"}
+
+    async def test_model_without_native_search_fails_as_config_error(self):
+        class NoNativeSearch(FunctionModel):
+            @classmethod
+            def supported_native_tools(cls):
+                return frozenset()
+
+        def respond(messages, info: AgentInfo) -> ModelResponse:
+            raise AssertionError("no debería llegar al modelo")
+
+        writer = PydanticAIBriefWriter(NoNativeSearch(respond), "m")
+        with pytest.raises(BriefWriterConfigError):
+            await writer.write(request("AAA"))
 
     @pytest.mark.parametrize(
         ("status", "config", "retryable"),
