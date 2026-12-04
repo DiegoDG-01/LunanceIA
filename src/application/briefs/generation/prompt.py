@@ -60,4 +60,14 @@ def user_prompt(request: BriefRequest) -> str:
         "Activos (ticker | nombre | mercado):",
     ]
     lines += [f"- {a.ticker} | {a.name} | {a.market}" for a in request.assets]
+    # La orden de buscar va también aquí y no solo en las instrucciones: algunos
+    # proveedores (Kimi) deciden si buscan leyendo solo el mensaje del usuario.
+    lines += [
+        "",
+        (
+            "Busca en la web las noticias de cada uno de estos activos en el periodo "
+            "indicado, más el contexto macro y el calendario de los próximos 7 días, y "
+            "prepara el brief."
+        ),
+    ]
     return "\n".join(lines)

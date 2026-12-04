@@ -138,6 +138,24 @@ class TestModelFactory:
         ]
         assert extra["response_format"] == {"type": "text"}
 
+    async def test_moonshot_declares_a_plain_web_search(self):
+        bodies: list[dict] = []
+
+        def respond(messages, info: AgentInfo) -> ModelResponse:
+            bodies.append(dict(info.model_settings or {}))
+            assert list(info.model_request_parameters.native_tools) == []
+            return ModelResponse(parts=[TextPart(_draft_json(info))])
+
+        writer = PydanticAIBriefWriter(FunctionModel(respond), "m", provider="moonshot")
+        await writer.write(request("AAA"))
+        # Sin `search_context_size`, que Kimi rechaza.
+        assert bodies[0]["extra_body"] == {"tools": [{"type": "web_search"}]}
+
+    def test_moonshot_does_not_ask_for_json_object(self):
+        model = build_model(AIModelConfig("moonshot", "kimi-k3.1-pro", "key"))
+        assert model is not None
+        assert model.profile.get("supports_json_object_output") is False
+
     @pytest.mark.parametrize(
         "provider", ["google-gla", "anthropic", "openai", "moonshot", "deepseek"]
     )

@@ -105,6 +105,9 @@ def build_model(config: AIModelConfig | None = None) -> Model | None:
                 provider=OpenAIProvider(
                     api_key=api_key, base_url=base_url or MOONSHOT_BASE_URL
                 ),
+                # Kimi rechaza `text.format: json_object`, que pydantic-ai usaría para
+                # pedir JSON en texto; sin él lo pide en las instrucciones y lo valida igual.
+                profile={"supports_json_object_output": False},
             )
         case AIProvider.TEST:
             return None

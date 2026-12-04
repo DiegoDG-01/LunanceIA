@@ -4,9 +4,10 @@ Solo proveedores con búsqueda del lado de su servidor: el modelo busca y lee la
 desde su propia infraestructura; Lunance nunca busca por su cuenta. Un proveedor sin
 búsqueda (Ollama) termina la corrida en CONFIG_ERROR con el motivo.
 
-- Gemini, Anthropic, OpenAI Responses y Moonshot (Kimi, por su API Responses):
-  herramientas nativas de pydantic-ai. Leer páginas
+- Gemini, Anthropic y OpenAI Responses: herramientas nativas de pydantic-ai. Leer páginas
   es opcional (OpenAI no tiene lector y se arregla con lo que trae la búsqueda).
+- Moonshot (Kimi): su `web_search` no acepta `search_context_size`, que pydantic-ai agrega
+  siempre; se declara a mano en el cuerpo de la petición.
 - DeepSeek: pydantic-ai no conoce sus herramientas `deepseek_web_search` y
   `deepseek_read_url`, así que se declaran en el cuerpo de la petición. Solo funcionan con
   `deepseek-flash` (con otro modelo DeepSeek responde 400 y lo dice).
@@ -79,6 +80,9 @@ DEEPSEEK_SERVER_TOOLS = [
     {"type": "deepseek_web_search"},
     {"type": "deepseek_read_url"},
 ]
+# Kimi (API Responses) rechaza `search_context_size`, que pydantic-ai siempre agrega a su
+# `web_search`: se declara a mano, solo con el tipo.
+MOONSHOT_SERVER_TOOLS = [{"type": "web_search"}]
 MAX_ERROR_DETAIL = 300
 
 
@@ -137,6 +141,9 @@ class PydanticAIBriefWriter:
                     "response_format": {"type": "text"},
                 }
             }
+        elif provider == AIProvider.MOONSHOT:
+            capabilities = []
+            model_settings = {"extra_body": {"tools": MOONSHOT_SERVER_TOOLS}}
         else:
             # Sin `local`: si el modelo no busca por sí mismo, la corrida falla en vez de
             # buscar desde este servidor.
