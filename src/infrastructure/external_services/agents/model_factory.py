@@ -15,6 +15,7 @@ from shared.exceptions.domain import InvalidAIProviderError
 
 # Ollama local por defecto si no se da `base_url`.
 OLLAMA_DEFAULT_BASE_URL = "http://localhost:11434/v1"
+MOONSHOT_BASE_URL = "https://api.moonshot.ai/v1"
 
 
 class AIProvider(StrEnum):
@@ -23,6 +24,7 @@ class AIProvider(StrEnum):
     DEEPSEEK = "deepseek"
     ANTHROPIC = "anthropic"
     OPENAI = "openai"
+    MOONSHOT = "moonshot"
     TEST = "test"
 
 
@@ -91,6 +93,18 @@ def build_model(config: AIModelConfig | None = None) -> Model | None:
             return OpenAIResponsesModel(
                 model_name=config.model_id,
                 provider=OpenAIProvider(api_key=api_key, base_url=base_url),
+            )
+        case AIProvider.MOONSHOT:
+            # Kimi por su API Responses (compatible con la de OpenAI): ahí está su búsqueda
+            # web del lado del servidor; en Chat Completions no la tiene.
+            from pydantic_ai.models.openai import OpenAIResponsesModel
+            from pydantic_ai.providers.openai import OpenAIProvider
+
+            return OpenAIResponsesModel(
+                model_name=config.model_id,
+                provider=OpenAIProvider(
+                    api_key=api_key, base_url=base_url or MOONSHOT_BASE_URL
+                ),
             )
         case AIProvider.TEST:
             return None

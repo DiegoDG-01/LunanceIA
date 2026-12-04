@@ -38,6 +38,7 @@ from infrastructure.external_services.agents.brief_writer import (
     build_brief_writer,
 )
 from infrastructure.external_services.agents.model_factory import (
+    MOONSHOT_BASE_URL,
     OLLAMA_DEFAULT_BASE_URL,
     AIModelConfig,
     build_model,
@@ -85,6 +86,7 @@ class TestModelFactory:
             ("deepseek", "OpenAIChatModel"),
             ("anthropic", "AnthropicModel"),
             ("openai", "OpenAIResponsesModel"),
+            ("moonshot", "OpenAIResponsesModel"),
         ],
     )
     def test_each_provider(self, provider, class_name):
@@ -96,6 +98,11 @@ class TestModelFactory:
         assert model is not None
         assert model.base_url is not None
         assert model.base_url.rstrip("/") == OLLAMA_DEFAULT_BASE_URL
+
+    def test_moonshot_points_to_moonshot_without_a_base_url(self):
+        model = build_model(AIModelConfig("moonshot", "kimi-k3.1-pro", "key"))
+        assert model is not None and model.base_url is not None
+        assert model.base_url.rstrip("/") == MOONSHOT_BASE_URL
 
     def test_test_provider_and_unknown(self):
         assert build_model(AIModelConfig("test", "x")) is None
@@ -131,7 +138,9 @@ class TestModelFactory:
         ]
         assert extra["response_format"] == {"type": "text"}
 
-    @pytest.mark.parametrize("provider", ["google-gla", "anthropic", "openai", "deepseek"])
+    @pytest.mark.parametrize(
+        "provider", ["google-gla", "anthropic", "openai", "moonshot", "deepseek"]
+    )
     def test_uses_the_global_model(self, monkeypatch, provider):
         monkeypatch.setattr(settings, "AI_PROVIDER", provider)
         monkeypatch.setattr(settings, "AI_MODEL_ID", "some-model")
@@ -188,7 +197,10 @@ class TestBuilder:
                     headline="h",
                     news=[
                         news("Sin fuente", sources=[]),
-                        news("Fuente rota", sources=[DraftSource(name="x", url="ftp://x")]),
+                        news(
+                            "Fuente rota",
+                            sources=[DraftSource(name="x", url="ftp://x")],
+                        ),
                         news("Informativa", level="informativa"),
                         news("Crítica", level="critica"),
                     ],
@@ -248,7 +260,9 @@ class TestWriter:
             return ModelResponse(parts=[TextPart("no es json")])
 
         with pytest.raises(BriefWriterError) as raised:
-            await PydanticAIBriefWriter(FunctionModel(respond), "m").write(request("AAA"))
+            await PydanticAIBriefWriter(FunctionModel(respond), "m").write(
+                request("AAA")
+            )
         assert not raised.value.retryable
         assert len(calls) == writer_module.OUTPUT_RETRIES + 1
         # Los tokens de una corrida fallida también se cuentan.
@@ -282,7 +296,13 @@ class TestWriter:
 
     @pytest.mark.parametrize(
         ("status", "config", "retryable"),
-        [(401, True, False), (404, True, False), (429, False, True), (503, False, True), (400, False, False)],
+        [
+            (401, True, False),
+            (404, True, False),
+            (429, False, True),
+            (503, False, True),
+            (400, False, False),
+        ],
     )
     def test_http_errors(self, status, config, retryable):
         error = _translate(ModelHTTPError(status_code=status, model_name="m"))

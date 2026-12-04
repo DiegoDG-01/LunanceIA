@@ -4,7 +4,8 @@ Solo proveedores con búsqueda del lado de su servidor: el modelo busca y lee la
 desde su propia infraestructura; Lunance nunca busca por su cuenta. Un proveedor sin
 búsqueda (Ollama) termina la corrida en CONFIG_ERROR con el motivo.
 
-- Gemini, Anthropic y OpenAI Responses: herramientas nativas de pydantic-ai. Leer páginas
+- Gemini, Anthropic, OpenAI Responses y Moonshot (Kimi, por su API Responses):
+  herramientas nativas de pydantic-ai. Leer páginas
   es opcional (OpenAI no tiene lector y se arregla con lo que trae la búsqueda).
 - DeepSeek: pydantic-ai no conoce sus herramientas `deepseek_web_search` y
   `deepseek_read_url`, así que se declaran en el cuerpo de la petición. Solo funcionan con
@@ -66,7 +67,13 @@ MAX_REQUESTS_PER_BRIEF = 60
 OUTPUT_RETRIES = 2
 # Proveedores cuya API trae búsqueda web propia (pydantic-ai la usa como herramienta nativa).
 NATIVE_SEARCH_PROVIDERS = frozenset(
-    {AIProvider.GOOGLE, AIProvider.ANTHROPIC, AIProvider.OPENAI, AIProvider.DEEPSEEK}
+    {
+        AIProvider.GOOGLE,
+        AIProvider.ANTHROPIC,
+        AIProvider.OPENAI,
+        AIProvider.MOONSHOT,
+        AIProvider.DEEPSEEK,
+    }
 )
 DEEPSEEK_SERVER_TOOLS = [
     {"type": "deepseek_web_search"},
