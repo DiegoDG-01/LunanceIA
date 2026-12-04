@@ -2,6 +2,7 @@ from .account import AccountModel
 from .api_key import APIKeyModel
 from .auth_event import AuthEventModel
 from .bank import BankModel
+from .brief_analysis import BriefAnalysisModel
 from .budget import BudgetModel
 from .category import CategoryModel
 from .credit_card import CreditCardSettingsModel
@@ -39,6 +40,7 @@ __all__ = [
     "AccountModel",
     "AuthEventModel",
     "BankModel",
+    "BriefAnalysisModel",
     "BudgetModel",
     "CategoryModel",
     "CreditCardSettingsModel",

@@ -177,3 +177,12 @@ class APIKeyScope(str, Enum):
     INCOMES_WRITE = "incomes:write"
     BRIEFS_READ = "briefs:read"
     BRIEFS_WRITE = "briefs:write"
+
+
+class BriefAnalysisStatus(str, Enum):
+    """Resultado de analizar un brief. UNSUPPORTED_SCHEMA: el brief no sigue la estructura
+    de referencia (1.1/1.2) y no se puede calcular nada; no se reintenta."""
+
+    DONE = "DONE"
+    UNSUPPORTED_SCHEMA = "UNSUPPORTED_SCHEMA"
+    FAILED = "FAILED"

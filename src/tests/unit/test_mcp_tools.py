@@ -130,5 +130,21 @@ class TestBriefTools:
         result = await tool(CTX, bad_id)
         assert "brief_id" in result and calls == []
 
+    async def test_analysis_paths(self, calls):
+        await server.get_latest_brief_analysis(CTX)
+        await server.get_brief_analysis(CTX, brief_id=BRIEF)
+        assert [(m, p) for m, p, _ in calls] == [
+            ("GET", "/briefs/latest/analysis/"),
+            ("GET", f"/briefs/{BRIEF}/analysis/"),
+        ]
+
+    async def test_analysis_rejects_invalid_ids(self, calls):
+        result = await server.get_brief_analysis(CTX, "../account")
+        assert "brief_id" in result and calls == []
+
+    async def test_analysis_tells_the_agent_not_to_recommend(self):
+        doc = server.get_latest_brief_analysis.__doc__ or ""
+        assert "no des recomendaciones" in doc and "disclaimer" in doc
+
     async def test_delete_asks_the_agent_to_confirm(self):
         assert "confirmación explícita" in (server.delete_brief.__doc__ or "")

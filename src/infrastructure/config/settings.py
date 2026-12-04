@@ -1,4 +1,5 @@
 from typing import Annotated, Any, Self
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode
@@ -98,6 +99,11 @@ class Settings(BaseSettings):
     # final de cada ruta.
     MARKET_DATA_ENABLE_YAHOO: bool = False
 
+    # Briefs de mercado: el análisis (sin IA) corre cada 15 minutos sobre los briefs
+    # recientes. La zona horaria decide qué día es "hoy" al marcar un brief como viejo.
+    BRIEF_ANALYSIS_ENABLED: bool = True
+    BRIEF_TIMEZONE: str = "America/Mexico_City"
+
     AI_PROVIDER: str
     AI_MODEL_ID: str
     AI_API_KEY: str = ""
@@ -109,6 +115,15 @@ class Settings(BaseSettings):
     @classmethod
     def _unescape_pem(cls, value: Any) -> Any:
         return value.replace("\\n", "\n") if isinstance(value, str) else value
+
+    @field_validator("BRIEF_TIMEZONE")
+    @classmethod
+    def _valid_timezone(cls, value: str) -> str:
+        try:
+            ZoneInfo(value)
+        except (ZoneInfoNotFoundError, ValueError):
+            raise ValueError(f"Zona horaria desconocida: {value}") from None
+        return value
 
     @field_validator("GOOGLE_CLIENT_IDS", "APPLE_CLIENT_IDS", mode="before")
     @classmethod

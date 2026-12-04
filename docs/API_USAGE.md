@@ -421,7 +421,7 @@ Los endpoints de recursos (cuentas, transacciones, categorías, dashboard web y 
 | `banks:read` | Ver el catálogo de bancos |
 | `incomes:read` | Listar / ver ingresos recurrentes y sus depósitos |
 | `incomes:write` | Crear, editar, activar/desactivar y eliminar ingresos recurrentes |
-| `briefs:read` | Listar y leer los briefs de mercado |
+| `briefs:read` | Listar y leer los briefs de mercado (el análisis pide además `investments:read`) |
 | `briefs:write` | Subir (crear o reemplazar) y eliminar briefs de mercado |
 
 > El scope `:write` de cada recurso habilita **crear, editar y eliminar** en ese
@@ -2433,7 +2433,7 @@ Borra los dos movimientos y revierte ambos saldos.
 
 ### 📰 Briefs de Mercado - `/api/v2/briefs/`
 
-Un **brief** es un documento JSON con un resumen de noticias de mercado (qué pasó, qué valores toca, si presiona al alza o a la baja y qué tan importante es). Lunance **solo lo guarda y lo devuelve**: no lo interpreta. Eso lo hace una IA que lo lee por MCP y lo cruza con tus tenencias y tu portafolio.
+Un **brief** es un documento JSON con un resumen de noticias de mercado (qué pasó, qué valores toca, si presiona al alza o a la baja y qué tan importante es). Lunance lo guarda y lo devuelve tal cual. Si además sigue la **estructura de referencia** (`schema_version` `1.1` o `1.2`), Lunance lo **analiza solo**: cruza sus noticias con tus tenencias y los precios guardados y estima la probabilidad de subida o baja de cada activo (ver [Análisis de un Brief](#análisis-de-un-brief)). El análisis es aritmética sobre los datos: no usa IA ni depende de que tu computadora esté encendida.
 
 La idea es que **cada quien genere su propia estructura**: el servidor no impone qué campos trae el resumen, solo guarda el JSON tal cual lo recibe y lo devuelve sin cambios. La lectura requiere el scope `briefs:read`; subir y eliminar, `briefs:write`. Lo recomendable es una key de solo escritura para la automatización que sube y una de solo lectura para la IA, que así no puede borrar nada.
 
@@ -2526,6 +2526,7 @@ Conecta el MCP de Lunance con una API key que tenga `briefs:read` (ver [MCP.md](
 - "Dame el último brief y dime qué afecta a mis tenencias."
 - "Compara el brief de hoy con el de ayer: ¿qué cambió?"
 - "Lista los briefs de noviembre."
+- "¿Qué probabilidad hay de que suban mis acciones hoy?" (usa `get_latest_brief_analysis`)
 
 Si quieres que también pueda borrar, la key necesita además `briefs:write`.
 
@@ -2575,7 +2576,42 @@ GET /api/v2/briefs/{brief_id}/    # uno en concreto
 DELETE /api/v2/briefs/{brief_id}/
 ```
 
-Permanente. **Response:** `204 No Content`; `404` si no existe.
+Permanente; también borra su análisis. **Response:** `204 No Content`; `404` si no existe.
+
+#### Análisis de un Brief
+```bash
+GET /api/v2/briefs/latest/analysis/        # del brief más reciente
+GET /api/v2/briefs/{brief_id}/analysis/    # de uno en concreto
+```
+
+Requiere `briefs:read` **y** `investments:read` (el resultado revela pesos y montos de tu portafolio). Límite: 20 requests/minuto.
+
+Un job lo calcula cada 15 minutos para los briefs de la última semana; si al consultarlo todavía no existe (o el brief se reemplazó), se calcula en ese momento. Se recalcula solo cuando cambia algo: el brief, los precios (correcciones del proveedor) o tus tenencias.
+
+**Qué calcula, por activo** (horizonte de 1 a 5 sesiones):
+
+| Pieza | Cómo |
+|---|---|
+| Noticias **N** ∈ [-1, 1] | Por noticia: `nivel × magnitud × signo × confirmación × horizonte` (crítica 3 / importante 2 / informativa 1; alto 1 / medio 0.6 / bajo 0.3; alza +1 / baja −1 / incierto 0; sin confirmar ×0.5; mediano ×0.6). Cada `macro_factor` que toca al ticker suma ±0.5. Si el brief anterior apuntaba igual ×1.2; al revés ×0.7. `N = tanh(suma / 3)` |
+| Técnico **T** ∈ [-1, 1] | Con los cierres guardados hasta la fecha del brief: tendencia (precio vs SMA20/SMA50 y SMA20 vs SMA50), momentum (rendimientos de 5 y 20 sesiones medidos contra la volatilidad del propio valor) y ajuste por RSI extremo. `null` con menos de 21 sesiones o si hubo un split en la ventana |
+| Combinado **S** | `0.6·N + 0.4·T`; sin técnico, T cuenta como 0 |
+| Probabilidad | `P(sube) = 50 % + 25 %·S`, acotada entre 25 % y 75 % |
+| Confianza | **baja** con menos de 2 noticias, casi todas sin confirmar, precios viejos (más de 3 días hábiles), sin técnico o si N y T se contradicen; **alta** si coinciden y hay una noticia confirmada crítica o importante; si no, **media** |
+
+**Cómo empata el brief con tus tenencias:** por `instrument_uuid` o `symbol` (solo en `1.2`), luego por `ticker` igual al símbolo y por último por prefijo (`NAFTRAC` → `NAFTRACISHRS`, `ASUR` → `ASURB`). Si un prefijo coincide con dos tenencias no adivina: lo avisa (`TICKER_AMBIGUOUS`) y se desempata agregando `symbol` al activo del brief. Un activo del brief que no tienes se analiza con peso 0 si existe en el catálogo; una tenencia que no sale en el brief aparece con N = 0 y confianza baja.
+
+**Response:**
+
+| Campo | Descripción |
+|---|---|
+| `status` | `DONE`; `UNSUPPORTED_SCHEMA` si el brief no sigue la estructura de referencia (`result` es `null` y `error` dice por qué); `FAILED` si hubo un error al calcular (se reintenta hasta 3 veces) |
+| `brief_stale` | `true` si el brief no es de hoy ni del día hábil anterior (zona `BRIEF_TIMEZONE`): la confianza de cada activo baja un nivel |
+| `result.portfolio` | Probabilidad ponderada por peso, valor total, exposición (MXN y %) a los activos con sesgo bajista y el factor macro que toca más peso. `null` sin tenencias valuadas |
+| `result.assets[]` | De mayor a menor valor absoluto de `score`: `probability_up`/`probability_down`, `confidence`, `news_score`, `technical_score`, `score`, `weight_pct`, `main_reason`, `technicals` (rendimientos, SMA, RSI, volatilidad, caída máxima) y `warnings` |
+| `result.upcoming_events` | Eventos del brief en los 7 días siguientes |
+| `result.warnings` | Avisos generales con `code` y `message` (`TICKER_UNMATCHED`, `NO_PREVIOUS_BRIEFS`, `BRIEF_STALE`…) |
+
+Es una estimación estadística automática; no es asesoría financiera ni recomendación de compra o venta.
 
 ### 🔔 Notificaciones - `/api/v2/notifications/`
 

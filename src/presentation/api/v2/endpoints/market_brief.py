@@ -17,6 +17,11 @@ from application.briefs.commands.upsert_market_brief import (
     UpsertMarketBriefCommand,
     UpsertMarketBriefHandler,
 )
+from application.briefs.queries.get_brief_analysis import (
+    BriefAnalysisView,
+    GetBriefAnalysisHandler,
+    GetBriefAnalysisQuery,
+)
 from application.briefs.queries.get_market_brief import (
     GetLatestMarketBriefHandler,
     GetLatestMarketBriefQuery,
@@ -41,6 +46,7 @@ from presentation.dependencies.idempotency_deps import (
     accept_idempotency_key,
 )
 from presentation.dependencies.market_brief_deps import (
+    get_brief_analysis_handler,
     get_delete_market_brief_handler,
     get_latest_market_brief_handler,
     get_list_market_briefs_handler,
@@ -48,12 +54,17 @@ from presentation.dependencies.market_brief_deps import (
     get_upsert_market_brief_handler,
 )
 from presentation.schemas.responses.market_brief import (
+    BriefAnalysisResponse,
     MarketBriefResponse,
     MarketBriefSummaryResponse,
     UpsertMarketBriefResponse,
 )
 
 router = APIRouter()
+
+# El análisis revela pesos y montos del portafolio: además de leer briefs, pide leer
+# inversiones.
+ANALYSIS_SCOPES = [Depends(require_scope(APIKeyScope.INVESTMENTS_READ.value))]
 
 BriefId = Annotated[
     str,
@@ -102,6 +113,60 @@ async def get_latest_market_brief(
         GetLatestMarketBriefQuery(user_id=cast(int, current_user.id))
     )
     return MarketBriefResponse(**brief.__dict__)
+
+
+def _analysis_response(view: BriefAnalysisView) -> BriefAnalysisResponse:
+    return BriefAnalysisResponse.model_validate(
+        {
+            "brief_id": view.brief.brief_id,
+            "brief_date": view.brief.brief_date,
+            "status": view.analysis.status.value,
+            "method_version": view.analysis.method_version,
+            "computed_at": view.analysis.computed_at,
+            "brief_stale": view.brief_stale,
+            "result": view.result,
+            "error": view.analysis.error,
+        }
+    )
+
+
+@router.get(
+    "/latest/analysis/",
+    response_model=BriefAnalysisResponse,
+    dependencies=ANALYSIS_SCOPES,
+)
+async def get_latest_brief_analysis(
+    request: Request,
+    current_user: User = Depends(require_scope(APIKeyScope.BRIEFS_READ.value)),
+    handler: GetBriefAnalysisHandler = Depends(get_brief_analysis_handler),
+):
+    """Análisis del brief más reciente: probabilidad de subida/baja por activo y del
+    portafolio, cruzando noticias, precios y tenencias. Se calcula sin IA; si aún no
+    existe, se calcula en ese momento."""
+    await enforce_rate_limit(limiter_20_per_minute, request)
+    view = await handler.handle(
+        GetBriefAnalysisQuery(user_id=cast(int, current_user.id))
+    )
+    return _analysis_response(view)
+
+
+@router.get(
+    "/{brief_id}/analysis/",
+    response_model=BriefAnalysisResponse,
+    dependencies=ANALYSIS_SCOPES,
+)
+async def get_brief_analysis(
+    request: Request,
+    brief_id: BriefId,
+    current_user: User = Depends(require_scope(APIKeyScope.BRIEFS_READ.value)),
+    handler: GetBriefAnalysisHandler = Depends(get_brief_analysis_handler),
+):
+    """Análisis de un brief por su id."""
+    await enforce_rate_limit(limiter_20_per_minute, request)
+    view = await handler.handle(
+        GetBriefAnalysisQuery(user_id=cast(int, current_user.id), brief_id=brief_id)
+    )
+    return _analysis_response(view)
 
 
 @router.get("/{brief_id}/", response_model=MarketBriefResponse)

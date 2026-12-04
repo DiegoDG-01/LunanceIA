@@ -2,8 +2,11 @@ import logging
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
+from apscheduler.triggers.interval import IntervalTrigger
 from pytz import utc
 
+from infrastructure.config.settings import settings
+from infrastructure.scheduler.brief_jobs import analyze_recent_briefs_job
 from infrastructure.scheduler.jobs import (
     process_investment_yield_job,
     process_position_maturity_job,
@@ -92,6 +95,19 @@ class SchedulerService:
             name="Sync the BMV/BIVA and SIC instrument catalog",
             replace_existing=True,
         )
+
+        # Sin hora fija: cada vuelta recoge lo pendiente, así que una PC que estuvo
+        # dormida se pone al día en la siguiente.
+        if settings.BRIEF_ANALYSIS_ENABLED:
+            self.scheduler.add_job(
+                analyze_recent_briefs_job,
+                trigger=IntervalTrigger(minutes=15),
+                id="analyze_recent_briefs_job",
+                name="Analyze recent market briefs",
+                replace_existing=True,
+                coalesce=True,
+                max_instances=1,
+            )
 
         self.scheduler.start()
 

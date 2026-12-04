@@ -1637,6 +1637,37 @@ async def get_brief(ctx: Context, brief_id: str) -> str:
 
 
 @mcp.tool()
+async def get_latest_brief_analysis(ctx: Context) -> str:
+    """Devuelve el análisis del brief de mercado más reciente: Lunance cruza (sin IA) las
+    noticias del brief con los precios guardados y las tenencias del usuario y estima la
+    probabilidad de subida o baja de cada activo y del portafolio. Úsala en vez de
+    calcular a mano cuando pregunten qué probabilidad hay de que suban o bajen sus
+    acciones o qué del brief afecta a su portafolio. Requiere los scopes briefs:read e
+    investments:read.
+
+    Cada activo trae probability_up/probability_down (horizonte de 1 a 5 sesiones,
+    acotadas entre 25 % y 75 %), confidence (alta/media/baja), news_score (N),
+    technical_score (T; null sin historial de precios) y score (S = 0.6·N + 0.4·T), más
+    main_reason, los indicadores técnicos y warnings. 'portfolio' da la probabilidad
+    ponderada por peso, la exposición a activos con sesgo bajista y el factor macro que
+    más pesa. Si brief_stale es true, avisa que el brief no es de hoy. Si status no es
+    DONE, explica el motivo de 'error' en vez de inventar números. Presenta los activos en
+    el orden recibido (mayor |score| primero), no des recomendaciones de comprar, vender o
+    mantener ni precios objetivo, y cierra con el 'disclaimer'."""
+    return await request_api("GET", "/briefs/latest/analysis/", get_api_key(ctx))
+
+
+@mcp.tool()
+async def get_brief_analysis(ctx: Context, brief_id: str) -> str:
+    """Devuelve el análisis de un brief por su id (el que muestra list_briefs), con los
+    mismos campos y reglas que get_latest_brief_analysis. Sirve para comparar con días
+    anteriores."""
+    if error := _validate_brief_id(brief_id):
+        return error
+    return await request_api("GET", f"/briefs/{brief_id}/analysis/", get_api_key(ctx))
+
+
+@mcp.tool()
 async def delete_brief(ctx: Context, brief_id: str) -> str:
     """Elimina un brief de mercado por su id. IMPORTANTE: acción permanente — pide
     confirmación explícita del usuario antes de ejecutar. Los briefs guardados sirven

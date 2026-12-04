@@ -1,6 +1,6 @@
 from datetime import date
 
-from sqlalchemy import delete, select
+from sqlalchemy import and_, delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
 
@@ -107,6 +107,37 @@ class SQLAlchemyMarketBriefRepository(MarketBriefRepository):
         )
         result = await self.db.execute(stmt)
         return [self._to_summary(model) for model in result.scalars().all()]
+
+    async def list_before(self, brief: MarketBrief, *, limit: int) -> list[MarketBrief]:
+        m = MarketBriefModel
+        result = await self.db.execute(
+            select(m)
+            .where(
+                m.user_id == brief.user_id,
+                or_(
+                    m.brief_date < brief.brief_date,
+                    and_(
+                        m.brief_date == brief.brief_date,
+                        or_(
+                            m.generated_at < brief.generated_at,
+                            and_(m.generated_at == brief.generated_at, m.id < brief.id),
+                        ),
+                    ),
+                ),
+            )
+            .order_by(m.brief_date.desc(), m.generated_at.desc(), m.id.desc())
+            .limit(limit)
+        )
+        return [self._to_entity(model) for model in result.scalars().all()]
+
+    async def list_since(self, since: date) -> list[MarketBrief]:
+        m = MarketBriefModel
+        result = await self.db.execute(
+            select(m)
+            .where(m.brief_date >= since)
+            .order_by(m.user_id, m.brief_date, m.generated_at, m.id)
+        )
+        return [self._to_entity(model) for model in result.scalars().all()]
 
     async def delete(self, user_id: int, brief_id: str) -> bool:
         result = await self.db.execute(

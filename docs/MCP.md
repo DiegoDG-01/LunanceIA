@@ -74,6 +74,7 @@ disponible: las operaciones de **lectura** requieren el scope `:read` del recurs
 | **Ingresos recurrentes** | `list_incomes`, `get_income`, `get_income_deposits` | `incomes:read` |
 | | `create_income`, `update_income`, `toggle_income`, `delete_income` | `incomes:write` |
 | **Briefs de mercado** | `get_latest_brief`, `list_briefs`, `get_brief` | `briefs:read` |
+| | `get_latest_brief_analysis`, `get_brief_analysis` | `briefs:read` + `investments:read` |
 | | `delete_brief` | `briefs:write` |
 | **Compras a plazos (MSI)** | `list_installments` | `installments:read` |
 | | `create_installment`, `update_installment`, `pay_installment_charge`, `delete_installment` | `installments:write` |
@@ -100,7 +101,10 @@ disponible: las operaciones de **lectura** requieren el scope `:read` del recurs
 > traen el JSON completo (un brief real pesa unos 8 mil tokens) y el agente lo cruza con
 > `get_portfolio` y las tenencias (scope `investments:read`). Como la estructura la define
 > quien lo genera, las tools no asumen campos: el agente lee primero las claves del
-> `payload`. `delete_brief` pide confirmación explícita del usuario y es permanente. El flujo
+> `payload`. Si el brief sigue la estructura de referencia (`1.1`/`1.2`), Lunance ya calcula
+> sin IA la probabilidad de subida/baja de cada activo: `get_latest_brief_analysis` y
+> `get_brief_analysis` la devuelven lista, así que el agente no tiene que hacer cuentas.
+> `delete_brief` pide confirmación explícita del usuario y es permanente. El flujo
 > completo, un ejemplo de estructura y la configuración de n8n están en
 > [API_USAGE.md](API_USAGE.md#-briefs-de-mercado---apiv2briefs).
 >

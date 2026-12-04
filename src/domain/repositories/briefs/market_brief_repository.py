@@ -32,4 +32,13 @@ class MarketBriefRepository(ABC):
         """Más recientes primero. No carga el contenido de los briefs."""
 
     @abstractmethod
+    async def list_before(self, brief: MarketBrief, *, limit: int) -> list[MarketBrief]:
+        """Los briefs del mismo usuario anteriores a `brief` (por fecha, hora de generación
+        e id), con su contenido, el más reciente primero."""
+
+    @abstractmethod
+    async def list_since(self, since: date) -> list[MarketBrief]:
+        """Briefs de todos los usuarios con fecha desde `since`, con su contenido."""
+
+    @abstractmethod
     async def delete(self, user_id: int, brief_id: str) -> bool: ...
