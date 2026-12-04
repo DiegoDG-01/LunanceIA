@@ -103,13 +103,9 @@ class Settings(BaseSettings):
     # recientes. La zona horaria decide qué día es "hoy" al marcar un brief como viejo.
     BRIEF_ANALYSIS_ENABLED: bool = True
     BRIEF_TIMEZONE: str = "America/Mexico_City"
-    # Generación del brief con IA y búsqueda web (apagada por defecto). Sin
-    # BRIEF_AI_PROVIDER usa el modelo de AI_*. El horario es un cron en BRIEF_TIMEZONE.
+    # Generación del brief con IA y búsqueda web (apagada por defecto), con el modelo de
+    # AI_*. El horario es un cron en BRIEF_TIMEZONE.
     BRIEF_GENERATION_ENABLED: bool = False
-    BRIEF_AI_PROVIDER: str = ""
-    BRIEF_AI_MODEL_ID: str = ""
-    BRIEF_AI_API_KEY: SecretStr = SecretStr("")
-    BRIEF_AI_BASE_URL: str = ""
     BRIEF_SCHEDULE: str = "30 6 * * mon-fri"
     # Activos por brief (los de más peso); más activos = más búsquedas = más costo.
     BRIEF_MAX_ASSETS: int = Field(default=15, ge=1, le=50)

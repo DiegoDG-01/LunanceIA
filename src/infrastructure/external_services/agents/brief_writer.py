@@ -49,9 +49,7 @@ from application.interfaces.brief_writer import (
     BriefWriterResult,
     BriefWriterUsage,
 )
-from infrastructure.config.settings import settings
 from infrastructure.external_services.agents.model_factory import (
-    AIModelConfig,
     AIProvider,
     build_model,
     default_model_config,
@@ -75,22 +73,6 @@ DEEPSEEK_SERVER_TOOLS = [
     {"type": "deepseek_read_url"},
 ]
 MAX_ERROR_DETAIL = 300
-
-
-def brief_model_config() -> AIModelConfig:
-    """Cada `BRIEF_AI_*` vacío toma el valor de `AI_*`: con el mismo proveedor basta con
-    `BRIEF_AI_MODEL_ID` (p. ej. deepseek-v4-pro para gastos y deepseek-flash para briefs).
-    La key y la URL solo se heredan si el proveedor es el mismo."""
-    base = default_model_config()
-    provider = settings.BRIEF_AI_PROVIDER or base.provider
-    same_provider = provider == base.provider
-    return AIModelConfig(
-        provider=provider,
-        model_id=settings.BRIEF_AI_MODEL_ID or base.model_id,
-        api_key=settings.BRIEF_AI_API_KEY.get_secret_value()
-        or (base.api_key if same_provider else ""),
-        base_url=settings.BRIEF_AI_BASE_URL or (base.base_url if same_provider else ""),
-    )
 
 
 def _translate(error: Exception) -> BriefWriterError:
@@ -210,13 +192,13 @@ class UnconfiguredBriefWriter:
 
 
 def build_brief_writer() -> PydanticAIBriefWriter | UnconfiguredBriefWriter:
-    config = brief_model_config()
+    # El mismo modelo global de toda la app (AI_*).
+    config = default_model_config()
     if config.provider not in NATIVE_SEARCH_PROVIDERS:
         allowed = ", ".join(sorted(NATIVE_SEARCH_PROVIDERS))
         return UnconfiguredBriefWriter(
-            f"El proveedor '{config.provider}' no tiene búsqueda web propia. Para generar "
-            f"briefs configura BRIEF_AI_PROVIDER con uno de: {allowed} (AI_PROVIDER puede "
-            "seguir con el que usas para lo demás)."
+            f"El proveedor '{config.provider}' no busca en la web desde su servidor. Para "
+            f"generar briefs, AI_PROVIDER debe ser uno de: {allowed}."
         )
     try:
         model = build_model(config)

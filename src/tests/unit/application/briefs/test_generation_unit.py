@@ -5,7 +5,6 @@ from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
 import pytest
-from pydantic import SecretStr
 from pydantic_ai.exceptions import ModelHTTPError
 from pydantic_ai.messages import ModelResponse, TextPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
@@ -36,7 +35,6 @@ from infrastructure.external_services.agents.brief_writer import (
     PydanticAIBriefWriter,
     UnconfiguredBriefWriter,
     _translate,
-    brief_model_config,
     build_brief_writer,
 )
 from infrastructure.external_services.agents.model_factory import (
@@ -104,41 +102,16 @@ class TestModelFactory:
         with pytest.raises(InvalidAIProviderError):
             build_model(AIModelConfig("nope", "x"))
 
-    def test_brief_config_falls_back_to_the_global_model(self, monkeypatch):
-        monkeypatch.setattr(settings, "BRIEF_AI_PROVIDER", "")
-        assert brief_model_config().provider == settings.AI_PROVIDER
-        monkeypatch.setattr(settings, "BRIEF_AI_PROVIDER", "anthropic")
-        monkeypatch.setattr(settings, "BRIEF_AI_MODEL_ID", "claude-x")
-        config = brief_model_config()
-        assert (config.provider, config.model_id) == ("anthropic", "claude-x")
-
     def test_unbuildable_model_gives_a_config_error_writer(self, monkeypatch):
-        monkeypatch.setattr(settings, "BRIEF_AI_PROVIDER", "test")
+        monkeypatch.setattr(settings, "AI_PROVIDER", "test")
         assert isinstance(build_brief_writer(), UnconfiguredBriefWriter)
 
     async def test_providers_without_server_search_are_rejected(self, monkeypatch):
-        monkeypatch.setattr(settings, "BRIEF_AI_PROVIDER", "ollama")
+        monkeypatch.setattr(settings, "AI_PROVIDER", "ollama")
         writer = build_brief_writer()
         assert isinstance(writer, UnconfiguredBriefWriter)
-        with pytest.raises(BriefWriterConfigError, match="BRIEF_AI_PROVIDER"):
+        with pytest.raises(BriefWriterConfigError, match="AI_PROVIDER"):
             await writer.write(request("AAA"))
-
-    def test_only_the_model_can_be_overridden(self, monkeypatch):
-        monkeypatch.setattr(settings, "AI_PROVIDER", "deepseek")
-        monkeypatch.setattr(settings, "AI_MODEL_ID", "deepseek-v4-pro")
-        monkeypatch.setattr(settings, "AI_API_KEY", "global-key")
-        monkeypatch.setattr(settings, "BRIEF_AI_PROVIDER", "")
-        monkeypatch.setattr(settings, "BRIEF_AI_MODEL_ID", "deepseek-flash")
-        monkeypatch.setattr(settings, "BRIEF_AI_API_KEY", SecretStr(""))
-        config = brief_model_config()
-        assert (config.provider, config.model_id, config.api_key) == (
-            "deepseek",
-            "deepseek-flash",
-            "global-key",
-        )
-        # Otro proveedor no hereda la key del global.
-        monkeypatch.setattr(settings, "BRIEF_AI_PROVIDER", "anthropic")
-        assert brief_model_config().api_key == ""
 
     async def test_deepseek_declares_its_server_tools_and_plain_text(self):
         bodies: list[dict] = []
@@ -159,11 +132,13 @@ class TestModelFactory:
         assert extra["response_format"] == {"type": "text"}
 
     @pytest.mark.parametrize("provider", ["google-gla", "anthropic", "openai", "deepseek"])
-    def test_providers_with_native_search(self, monkeypatch, provider):
-        monkeypatch.setattr(settings, "BRIEF_AI_PROVIDER", provider)
-        monkeypatch.setattr(settings, "BRIEF_AI_MODEL_ID", "some-model")
-        monkeypatch.setattr(settings, "BRIEF_AI_API_KEY", SecretStr("key"))
-        assert isinstance(build_brief_writer(), PydanticAIBriefWriter)
+    def test_uses_the_global_model(self, monkeypatch, provider):
+        monkeypatch.setattr(settings, "AI_PROVIDER", provider)
+        monkeypatch.setattr(settings, "AI_MODEL_ID", "some-model")
+        monkeypatch.setattr(settings, "AI_API_KEY", "key")
+        writer = build_brief_writer()
+        assert isinstance(writer, PydanticAIBriefWriter)
+        assert writer.model_name == f"{provider}:some-model"
 
 
 class TestBuilder:
