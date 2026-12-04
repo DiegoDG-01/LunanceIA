@@ -1668,6 +1668,41 @@ async def get_brief_analysis(ctx: Context, brief_id: str) -> str:
 
 
 @mcp.tool()
+async def generate_brief(ctx: Context) -> str:
+    """Pide a Lunance que genere ahora el brief de noticias del portafolio del usuario
+    (con IA y búsqueda web, sobre sus tenencias). Úsala solo si el usuario lo pide: cada
+    corrida cuesta dinero en la API del modelo y hay un límite diario. Devuelve la corrida
+    en RUNNING con su 'uuid'; tarda varios minutos, así que consulta get_brief_run hasta
+    que termine. Si responde BRIEF_GENERATION_DISABLED, el servidor no tiene la
+    generación configurada. Requiere briefs:write."""
+    return await request_api("POST", "/briefs/generate/", get_api_key(ctx))
+
+
+@mcp.tool()
+async def get_brief_run(ctx: Context, run_uuid: str) -> str:
+    """Estado de una generación de brief: RUNNING, DONE (el brief quedó guardado en
+    'brief_id'; su análisis sale con get_brief_analysis), SKIPPED (sin tenencias), FAILED
+    o CONFIG_ERROR (ver 'error'). También trae tokens usados."""
+    try:
+        UUID(run_uuid)
+    except ValueError:
+        return "El 'run_uuid' no tiene un formato válido."
+    return await request_api("GET", f"/briefs/runs/{run_uuid}/", get_api_key(ctx))
+
+
+@mcp.tool()
+async def list_brief_runs(ctx: Context, limit: int = 10, offset: int = 0) -> str:
+    """Lista las generaciones de brief (programadas y a mano), las más recientes primero,
+    con su estado, tokens y error."""
+    return await request_api(
+        "GET",
+        "/briefs/runs/",
+        get_api_key(ctx),
+        params={"limit": limit, "offset": offset},
+    )
+
+
+@mcp.tool()
 async def delete_brief(ctx: Context, brief_id: str) -> str:
     """Elimina un brief de mercado por su id. IMPORTANTE: acción permanente — pide
     confirmación explícita del usuario antes de ejecutar. Los briefs guardados sirven

@@ -186,3 +186,21 @@ class BriefAnalysisStatus(str, Enum):
     DONE = "DONE"
     UNSUPPORTED_SCHEMA = "UNSUPPORTED_SCHEMA"
     FAILED = "FAILED"
+
+
+class BriefRunStatus(str, Enum):
+    """Estado de una corrida de generación de brief.
+
+    SKIPPED: no había nada que generar (sin tenencias). CONFIG_ERROR: el modelo o la key
+    no sirven (no se reintenta hasta que se corrija la configuración)."""
+
+    RUNNING = "RUNNING"
+    DONE = "DONE"
+    FAILED = "FAILED"
+    SKIPPED = "SKIPPED"
+    CONFIG_ERROR = "CONFIG_ERROR"
+
+
+class BriefRunTrigger(str, Enum):
+    SCHEDULED = "SCHEDULED"
+    MANUAL = "MANUAL"

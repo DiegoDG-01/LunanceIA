@@ -7,16 +7,35 @@ guarda tal cual: el servidor solo exige `id`, `date`, `generated_at` y `schema_v
 from datetime import date
 from typing import Annotated, Any, cast
 
-from fastapi import APIRouter, Body, Depends, Path, Query, Request, Response, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Body,
+    Depends,
+    Path,
+    Query,
+    Request,
+    Response,
+    status,
+)
 
 from application.briefs.commands.delete_market_brief import (
     DeleteMarketBriefCommand,
     DeleteMarketBriefHandler,
 )
+from application.briefs.commands.set_brief_preference import (
+    SetBriefPreferenceCommand,
+    SetBriefPreferenceHandler,
+)
+from application.briefs.commands.start_brief_generation import (
+    StartBriefGenerationCommand,
+    StartBriefGenerationHandler,
+)
 from application.briefs.commands.upsert_market_brief import (
     UpsertMarketBriefCommand,
     UpsertMarketBriefHandler,
 )
+from application.briefs.queries.brief_generation_queries import BriefGenerationQueries
 from application.briefs.queries.get_brief_analysis import (
     BriefAnalysisView,
     GetBriefAnalysisHandler,
@@ -32,6 +51,7 @@ from application.briefs.queries.list_market_briefs import (
     ListMarketBriefsHandler,
     ListMarketBriefsQuery,
 )
+from domain.entities.briefs.brief_generation import BriefGenerationRun
 from domain.entities.users.user import User
 from domain.objects.enums import APIKeyScope
 from infrastructure.rate_limiting.limiters import (
@@ -46,15 +66,23 @@ from presentation.dependencies.idempotency_deps import (
     accept_idempotency_key,
 )
 from presentation.dependencies.market_brief_deps import (
+    BriefGenerationRunner,
     get_brief_analysis_handler,
+    get_brief_generation_queries,
+    get_brief_generation_runner,
     get_delete_market_brief_handler,
     get_latest_market_brief_handler,
     get_list_market_briefs_handler,
     get_market_brief_handler,
+    get_set_brief_preference_handler,
+    get_start_brief_generation_handler,
     get_upsert_market_brief_handler,
 )
+from presentation.schemas.requests.market_brief import BriefPreferenceRequest
 from presentation.schemas.responses.market_brief import (
     BriefAnalysisResponse,
+    BriefPreferenceResponse,
+    BriefRunResponse,
     MarketBriefResponse,
     MarketBriefSummaryResponse,
     UpsertMarketBriefResponse,
@@ -113,6 +141,120 @@ async def get_latest_market_brief(
         GetLatestMarketBriefQuery(user_id=cast(int, current_user.id))
     )
     return MarketBriefResponse(**brief.__dict__)
+
+
+def _run_response(run: BriefGenerationRun) -> BriefRunResponse:
+    return BriefRunResponse(
+        uuid=str(run.uuid),
+        trigger=run.trigger.value,
+        status=run.status.value,
+        started_at=run.started_at,
+        finished_at=run.finished_at,
+        brief_id=run.brief_id,
+        model=run.model,
+        assets_requested=run.assets_requested,
+        input_tokens=run.input_tokens,
+        output_tokens=run.output_tokens,
+        requests=run.requests,
+        error=run.error,
+    )
+
+
+@router.get("/preferences/", response_model=BriefPreferenceResponse)
+async def get_brief_preferences(
+    request: Request,
+    current_user: User = Depends(require_scope(APIKeyScope.BRIEFS_READ.value)),
+    queries: BriefGenerationQueries = Depends(get_brief_generation_queries),
+):
+    """Si el usuario pidió que Lunance le genere el brief, y si el servidor lo tiene
+    configurado."""
+    await enforce_rate_limit(limiter_50_per_minute, request)
+    view = await queries.preference(cast(int, current_user.id))
+    return BriefPreferenceResponse(
+        generation_enabled=view.preference.generation_enabled,
+        server_enabled=view.server_enabled,
+        updated_at=view.preference.updated_at,
+    )
+
+
+@router.put("/preferences/", response_model=BriefPreferenceResponse)
+async def set_brief_preferences(
+    request: Request,
+    body: BriefPreferenceRequest,
+    current_user: User = Depends(require_scope(APIKeyScope.BRIEFS_WRITE.value)),
+    handler: SetBriefPreferenceHandler = Depends(get_set_brief_preference_handler),
+):
+    """Activa o desactiva la generación diaria del brief para este usuario. Activarla
+    responde `409 BRIEF_GENERATION_DISABLED` si el servidor no la tiene configurada."""
+    await enforce_rate_limit(limiter_20_per_minute, request)
+    saved = await handler.handle(
+        SetBriefPreferenceCommand(
+            user_id=cast(int, current_user.id),
+            generation_enabled=body.generation_enabled,
+        )
+    )
+    return BriefPreferenceResponse(
+        generation_enabled=saved.generation_enabled,
+        server_enabled=handler.server_enabled,
+        updated_at=saved.updated_at,
+    )
+
+
+@router.post(
+    "/generate/",
+    response_model=BriefRunResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def generate_brief(
+    request: Request,
+    background: BackgroundTasks,
+    current_user: User = Depends(require_scope(APIKeyScope.BRIEFS_WRITE.value)),
+    handler: StartBriefGenerationHandler = Depends(get_start_brief_generation_handler),
+    runner: BriefGenerationRunner = Depends(get_brief_generation_runner),
+    idempotency: Idempotency = Depends(accept_idempotency_key),
+):
+    """Genera el brief ahora, con IA y búsqueda web sobre las tenencias del usuario.
+    Responde `202` con la corrida en `RUNNING`; tarda minutos, así que hay que consultar
+    `GET /briefs/runs/{uuid}/` hasta que termine. `409` si está apagada o ya hay una en
+    curso; `429` al pasar el límite diario."""
+    await enforce_rate_limit(limiter_5_per_minute, request)
+    user_id = cast(int, current_user.id)
+
+    async def operation():
+        run = await handler.handle(StartBriefGenerationCommand(user_id=user_id))
+        background.add_task(runner, user_id, str(run.uuid))
+        return _run_response(run)
+
+    return await idempotency.run(user_id, operation)
+
+
+@router.get("/runs/", response_model=list[BriefRunResponse])
+async def list_brief_runs(
+    request: Request,
+    limit: int = Query(10, ge=1, le=100, description="Máximo de resultados"),
+    offset: int = Query(0, ge=0, description="Offset para paginación"),
+    current_user: User = Depends(require_scope(APIKeyScope.BRIEFS_READ.value)),
+    queries: BriefGenerationQueries = Depends(get_brief_generation_queries),
+):
+    """Las generaciones de brief (programadas y a mano), las más recientes primero."""
+    await enforce_rate_limit(limiter_50_per_minute, request)
+    runs = await queries.list_runs(
+        cast(int, current_user.id), limit=limit, offset=offset
+    )
+    return [_run_response(run) for run in runs]
+
+
+@router.get("/runs/{run_uuid}/", response_model=BriefRunResponse)
+async def get_brief_run(
+    request: Request,
+    run_uuid: Annotated[str, Path(min_length=36, max_length=36)],
+    current_user: User = Depends(require_scope(APIKeyScope.BRIEFS_READ.value)),
+    queries: BriefGenerationQueries = Depends(get_brief_generation_queries),
+):
+    """Una generación de brief: su estado, el brief que produjo, tokens y error."""
+    await enforce_rate_limit(limiter_50_per_minute, request)
+    run = await queries.get_run(cast(int, current_user.id), run_uuid)
+    return _run_response(run)
 
 
 def _analysis_response(view: BriefAnalysisView) -> BriefAnalysisResponse:

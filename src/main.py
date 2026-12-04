@@ -18,6 +18,7 @@ from infrastructure.rate_limiting.limiters import (
     limiter_5_per_minute,
     limiter_10_per_minute,
 )
+from infrastructure.scheduler.brief_jobs import fail_orphan_brief_runs
 from infrastructure.scheduler.service import scheduler_service
 from presentation.api.v2.router import api_router
 from presentation.dependencies.idempotency_deps import IDEMPOTENT_REPLAYED_HEADER
@@ -42,6 +43,7 @@ async def lifespan(app: FastAPI):
         # La app arranca igual: los rate limits dejan pasar (o responden 503 en login y
         # registro) hasta que Redis vuelva.
         logger.error("Redis is not reachable at startup")
+    await fail_orphan_brief_runs()
     scheduler_service.start()
     yield
     scheduler_service.shutdown()

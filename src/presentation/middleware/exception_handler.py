@@ -46,6 +46,10 @@ from shared.exceptions.domain import (
     AIInvalidResponseError,
     AIProcessingError,
     AIServiceError,
+    BriefGenerationDisabledError,
+    BriefGenerationInProgressError,
+    BriefGenerationLimitError,
+    BriefGenerationRunNotFoundError,
     CategoryNotFoundError,
     CreditCardSettingsNotFoundError,
     CurrencyMismatchError,
@@ -155,6 +159,10 @@ EXCEPTION_MAP: dict[type[Exception], tuple[str, int]] = {
     SecurityTradeNotFoundError: ("NOT_FOUND_SECURITY_TRADE", 404),
     SecurityHoldingNotFoundError: ("NOT_FOUND_SECURITY_HOLDING", 404),
     MarketBriefNotFoundError: ("NOT_FOUND_MARKET_BRIEF", 404),
+    BriefGenerationRunNotFoundError: ("NOT_FOUND_BRIEF_GENERATION_RUN", 404),
+    BriefGenerationDisabledError: ("BRIEF_GENERATION_DISABLED", 409),
+    BriefGenerationInProgressError: ("BRIEF_GENERATION_IN_PROGRESS", 409),
+    BriefGenerationLimitError: ("BRIEF_GENERATION_LIMIT_REACHED", 429),
     # Fallback para cualquier NotFoundError sin entrada específica
     # (presupuestos, metas de ahorro, compras a plazos, bancos, etc.)
     NotFoundError: ("NOT_FOUND", 404),

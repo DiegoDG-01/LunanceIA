@@ -1,4 +1,5 @@
 import logging
+from zoneinfo import ZoneInfo
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
@@ -6,7 +7,10 @@ from apscheduler.triggers.interval import IntervalTrigger
 from pytz import utc
 
 from infrastructure.config.settings import settings
-from infrastructure.scheduler.brief_jobs import analyze_recent_briefs_job
+from infrastructure.scheduler.brief_jobs import (
+    analyze_recent_briefs_job,
+    generate_scheduled_briefs_job,
+)
 from infrastructure.scheduler.jobs import (
     process_investment_yield_job,
     process_position_maturity_job,
@@ -107,6 +111,22 @@ class SchedulerService:
                 replace_existing=True,
                 coalesce=True,
                 max_instances=1,
+            )
+
+        # Apagada por defecto. `misfire_grace_time`: si la PC estaba dormida a la hora,
+        # corre al despertar (hasta 6 h tarde) y una sola vez.
+        if settings.BRIEF_GENERATION_ENABLED:
+            self.scheduler.add_job(
+                generate_scheduled_briefs_job,
+                trigger=CronTrigger.from_crontab(
+                    settings.BRIEF_SCHEDULE, timezone=ZoneInfo(settings.BRIEF_TIMEZONE)
+                ),
+                id="generate_scheduled_briefs_job",
+                name="Generate the daily market briefs with AI",
+                replace_existing=True,
+                coalesce=True,
+                max_instances=1,
+                misfire_grace_time=6 * 3600,
             )
 
         self.scheduler.start()

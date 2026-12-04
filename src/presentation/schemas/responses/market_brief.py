@@ -148,3 +148,31 @@ class BriefAnalysisResponse(BaseModel):
     brief_stale: bool
     result: AnalysisResultResponse | None
     error: str | None
+
+
+# ── Generación ────────────────────────────────────────────────
+
+
+class BriefPreferenceResponse(BaseModel):
+    # Lo que pidió el usuario.
+    generation_enabled: bool
+    # Si el servidor tiene la generación configurada; si es false, no se genera nada.
+    server_enabled: bool
+    updated_at: datetime | None
+
+
+class BriefRunResponse(BaseModel):
+    uuid: str
+    trigger: Literal["SCHEDULED", "MANUAL"]
+    # RUNNING, DONE (brief guardado en `brief_id`), SKIPPED (sin tenencias),
+    # FAILED (ver `error`) o CONFIG_ERROR (el modelo o la key no sirven).
+    status: Literal["RUNNING", "DONE", "FAILED", "SKIPPED", "CONFIG_ERROR"]
+    started_at: datetime
+    finished_at: datetime | None
+    brief_id: str | None
+    model: str | None
+    assets_requested: int
+    input_tokens: int
+    output_tokens: int
+    requests: int
+    error: str | None

@@ -3,6 +3,7 @@ from .api_key import APIKeyModel
 from .auth_event import AuthEventModel
 from .bank import BankModel
 from .brief_analysis import BriefAnalysisModel
+from .brief_generation import BriefGenerationRunModel, BriefPreferenceModel
 from .budget import BudgetModel
 from .category import CategoryModel
 from .credit_card import CreditCardSettingsModel
@@ -41,6 +42,8 @@ __all__ = [
     "AuthEventModel",
     "BankModel",
     "BriefAnalysisModel",
+    "BriefGenerationRunModel",
+    "BriefPreferenceModel",
     "BudgetModel",
     "CategoryModel",
     "CreditCardSettingsModel",

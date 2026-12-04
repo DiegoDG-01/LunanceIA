@@ -10,8 +10,8 @@ from shared.exceptions.base import ValidationError
 
 # Un brief real pesa ~30 KB; el tope solo corta lo anómalo.
 MAX_PAYLOAD_BYTES = 1024 * 1024
-# El id "latest" quedaría tapado por la ruta GET /briefs/latest/.
-RESERVED_BRIEF_IDS = {"latest"}
+# Ids que quedarían tapados por otras rutas (GET /briefs/latest/, /briefs/runs/...).
+RESERVED_BRIEF_IDS = {"latest", "runs", "generate", "preferences"}
 REQUIRED_FIELDS = ("id", "date", "generated_at", "schema_version")
 
 

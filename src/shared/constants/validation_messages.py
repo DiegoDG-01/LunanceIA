@@ -163,6 +163,10 @@ HTTP_CODES_ERRORS = {
         "NOT_FOUND_SECURITY_TRADE": "Operación no encontrada",
         "NOT_FOUND_SECURITY_HOLDING": "Tenencia no encontrada",
         "NOT_FOUND_MARKET_BRIEF": "Brief de mercado no encontrado",
+        "NOT_FOUND_BRIEF_GENERATION_RUN": "Corrida de generación no encontrada",
+        "BRIEF_GENERATION_DISABLED": "La generación de briefs no está configurada en este servidor",
+        "BRIEF_GENERATION_IN_PROGRESS": "Ya hay una generación de brief en curso",
+        "BRIEF_GENERATION_LIMIT_REACHED": "Alcanzaste el límite diario de generaciones de brief",
         "INSUFFICIENT_SHARES": "No hay suficientes títulos para esta operación",
         "SECURITY_ACCOUNT_TYPE_NOT_ALLOWED": "Este tipo de cuenta no admite acciones",
         "SECURITY_CURRENCY_MISMATCH": "La moneda de la cuenta no es la del valor",
@@ -259,6 +263,11 @@ HTTP_CODES_ERRORS = {
         "NOT_FOUND_INSTRUMENT": "Security not found",
         "NOT_FOUND_SECURITY_TRADE": "Trade not found",
         "NOT_FOUND_SECURITY_HOLDING": "Holding not found",
+        "NOT_FOUND_MARKET_BRIEF": "Market brief not found",
+        "NOT_FOUND_BRIEF_GENERATION_RUN": "Brief generation run not found",
+        "BRIEF_GENERATION_DISABLED": "Brief generation is not configured on this server",
+        "BRIEF_GENERATION_IN_PROGRESS": "A brief generation is already in progress",
+        "BRIEF_GENERATION_LIMIT_REACHED": "You reached the daily brief generation limit",
         "INSUFFICIENT_SHARES": "Not enough shares for this trade",
         "SECURITY_ACCOUNT_TYPE_NOT_ALLOWED": "This account type cannot hold securities",
         "SECURITY_CURRENCY_MISMATCH": "The account currency does not match the security currency",
@@ -336,6 +345,7 @@ ERROR_DETAIL_MESSAGES = {
         "BRIEF_ID_MISMATCH": "El id del cuerpo debe ser igual al de la URL",
         "BRIEF_ID_RESERVED": "Ese id está reservado",
         "BRIEF_TOO_LARGE": "El brief excede el tamaño máximo permitido",
+        "BRIEF_GENERATION_IN_PROGRESS": "Corrida en curso",
     },
     "en": {
         "EMAIL_REQUIRED": "Email is required",
@@ -359,6 +369,7 @@ ERROR_DETAIL_MESSAGES = {
         "BRIEF_ID_MISMATCH": "The body id must match the URL id",
         "BRIEF_ID_RESERVED": "That id is reserved",
         "BRIEF_TOO_LARGE": "The brief exceeds the maximum allowed size",
+        "BRIEF_GENERATION_IN_PROGRESS": "Run in progress",
     },
 }
 

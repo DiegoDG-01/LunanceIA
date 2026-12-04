@@ -693,3 +693,40 @@ class MarketBriefNotFoundError(NotFoundError):
             super().__init__("No hay briefs de mercado guardados")
         else:
             super().__init__(f"Brief con ID {brief_id} no encontrado")
+
+
+class BriefGenerationDisabledError(BusinessRuleError):
+    """La generación de briefs con IA está apagada en este servidor."""
+
+    def __init__(self):
+        super().__init__("La generación de briefs no está configurada en este servidor")
+
+
+class BriefGenerationInProgressError(BusinessRuleError):
+    """Ya hay una generación en curso para el usuario."""
+
+    def __init__(self, run_uuid: str):
+        self.run_uuid = run_uuid
+        super().__init__(
+            f"Ya hay una generación en curso ({run_uuid})",
+            [
+                {
+                    "loc": ["run_uuid"],
+                    "type": "BRIEF_GENERATION_IN_PROGRESS",
+                    "input": run_uuid,
+                }
+            ],
+        )
+
+
+class BriefGenerationLimitError(BusinessRuleError):
+    """Se alcanzó el límite diario de generaciones a mano."""
+
+    def __init__(self, limit: int, retry_after: int):
+        self.retry_after = max(1, int(retry_after))
+        super().__init__(f"Límite diario de {limit} generaciones alcanzado")
+
+
+class BriefGenerationRunNotFoundError(NotFoundError):
+    def __init__(self, run_uuid: str):
+        super().__init__(f"Corrida de generación {run_uuid} no encontrada")

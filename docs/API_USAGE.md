@@ -422,7 +422,7 @@ Los endpoints de recursos (cuentas, transacciones, categorías, dashboard web y 
 | `incomes:read` | Listar / ver ingresos recurrentes y sus depósitos |
 | `incomes:write` | Crear, editar, activar/desactivar y eliminar ingresos recurrentes |
 | `briefs:read` | Listar y leer los briefs de mercado (el análisis pide además `investments:read`) |
-| `briefs:write` | Subir (crear o reemplazar) y eliminar briefs de mercado |
+| `briefs:write` | Subir (crear o reemplazar) y eliminar briefs de mercado; generarlos con IA y activar la generación diaria |
 
 > El scope `:write` de cada recurso habilita **crear, editar y eliminar** en ese
 > recurso (el chequeo solo verifica la presencia del scope); una key que solo tenga
@@ -2612,6 +2612,60 @@ Un job lo calcula cada 15 minutos para los briefs de la última semana; si al co
 | `result.warnings` | Avisos generales con `code` y `message` (`TICKER_UNMATCHED`, `NO_PREVIOUS_BRIEFS`, `BRIEF_STALE`…) |
 
 Es una estimación estadística automática; no es asesoría financiera ni recomendación de compra o venta.
+
+#### Generar el brief con IA
+
+Además de recibir briefs de fuera (n8n u otro flujo), Lunance puede **generarlos sola**: toma las tenencias del usuario, le pide a un modelo de IA con búsqueda web que revise las noticias de cada una y guarda el resultado como un brief `1.2`, que se analiza igual que cualquier otro.
+
+Viene **apagada**. La enciende quien hospeda la instancia, porque usa su API key y cada corrida cuesta:
+
+| Variable | Default | Para qué |
+|---|---|---|
+| `BRIEF_GENERATION_ENABLED` | `false` | Interruptor general |
+| `BRIEF_AI_PROVIDER`, `BRIEF_AI_MODEL_ID`, `BRIEF_AI_API_KEY`, `BRIEF_AI_BASE_URL` | vacíos | Otro modelo solo para briefs. Vacíos: usa `AI_PROVIDER`/`AI_MODEL_ID`/`AI_API_KEY` |
+| `BRIEF_SCHEDULE` | `30 6 * * mon-fri` | Cron (minuto hora día mes día_semana) en `BRIEF_TIMEZONE` |
+| `BRIEF_MAX_ASSETS` | `15` | Activos por brief, los de más peso primero |
+| `BRIEF_MANUAL_DAILY_LIMIT` | `3` | Generaciones a mano por usuario por día |
+
+**Modelos:** sirve cualquiera que sepa usar herramientas (*tool calling*). `google-gla`, `anthropic` y `openai` usan su propia búsqueda web; `ollama` y `deepseek` buscan con DuckDuckGo y leen las páginas desde el servidor. Al modelo solo se le manda el símbolo, el nombre y el mercado de cada valor: nunca cantidades ni montos.
+
+**Si la computadora estaba apagada** a la hora del cron, la generación corre al encender (hasta 6 horas tarde) y una sola vez. Una corrida que se corta por un reinicio queda como `FAILED` al arrancar.
+
+```bash
+GET /api/v2/briefs/preferences/       # briefs:read
+PUT /api/v2/briefs/preferences/       # briefs:write  {"generation_enabled": true}
+```
+
+Cada usuario decide si quiere el brief diario. **Response:** `generation_enabled`, `server_enabled` (si el servidor la tiene configurada) y `updated_at`. Encenderla con el servidor apagado responde `409 BRIEF_GENERATION_DISABLED`; apagarla siempre se puede.
+
+```bash
+POST /api/v2/briefs/generate/         # briefs:write
+```
+
+Genera ahora, sin esperar al cron (no necesita tener activada la preferencia). Tarda minutos: responde **`202`** con la corrida en `RUNNING` y se consulta con `GET /briefs/runs/{uuid}/` hasta que termine.
+
+| Respuesta | Cuándo |
+|---|---|
+| `409 BRIEF_GENERATION_DISABLED` | El servidor no la tiene configurada |
+| `409 BRIEF_GENERATION_IN_PROGRESS` | Ya hay una corrida en curso (`details[0].input` trae su uuid) |
+| `429 BRIEF_GENERATION_LIMIT_REACHED` | Se pasó el límite diario; `Retry-After` dice en cuántos segundos se reinicia |
+
+```bash
+GET /api/v2/briefs/runs/              # briefs:read, las más recientes primero (limit, offset)
+GET /api/v2/briefs/runs/{run_uuid}/   # briefs:read
+```
+
+Cada corrida (programada o a mano) con `status`, `trigger` (`SCHEDULED`/`MANUAL`), `brief_id` del brief generado, `model`, `assets_requested`, tokens (`input_tokens`, `output_tokens`, `requests`) y `error`:
+
+| `status` | Significa |
+|---|---|
+| `RUNNING` | En curso |
+| `DONE` | El brief quedó guardado en `brief_id` (su análisis sale en `/briefs/{brief_id}/analysis/`) |
+| `SKIPPED` | El usuario no tiene tenencias abiertas: no se llamó al modelo |
+| `FAILED` | Falló (un error pasajero del proveedor se reintenta una vez antes) |
+| `CONFIG_ERROR` | La key, el modelo o el proveedor no sirven; no se reintenta hasta corregirlo |
+
+Los ids `latest`, `runs`, `generate` y `preferences` están reservados y no se pueden usar como id de brief.
 
 ### 🔔 Notificaciones - `/api/v2/notifications/`
 

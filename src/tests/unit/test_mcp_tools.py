@@ -146,5 +146,25 @@ class TestBriefTools:
         doc = server.get_latest_brief_analysis.__doc__ or ""
         assert "no des recomendaciones" in doc and "disclaimer" in doc
 
+    async def test_generation_tools(self, calls):
+        run = "11111111-2222-3333-4444-555555555555"
+        await server.generate_brief(CTX)
+        await server.get_brief_run(CTX, run_uuid=run)
+        await server.list_brief_runs(CTX, limit=5)
+        assert [(m, p) for m, p, _ in calls] == [
+            ("POST", "/briefs/generate/"),
+            ("GET", f"/briefs/runs/{run}/"),
+            ("GET", "/briefs/runs/"),
+        ]
+        assert calls[2][2]["params"] == {"limit": 5, "offset": 0}
+
+    async def test_run_uuid_is_validated(self, calls):
+        result = await server.get_brief_run(CTX, "../briefs")
+        assert "run_uuid" in result and calls == []
+
+    async def test_generate_warns_about_cost(self):
+        doc = server.generate_brief.__doc__ or ""
+        assert "solo si el usuario lo pide" in doc
+
     async def test_delete_asks_the_agent_to_confirm(self):
         assert "confirmación explícita" in (server.delete_brief.__doc__ or "")

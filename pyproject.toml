@@ -35,7 +35,7 @@ dependencies = [
     "google-auth-oauthlib==1.5.0",
     "google-api-python-client==2.202.0",
     "cachetools==8.0.3",
-    "pydantic-ai-slim[google,openai]==2.66.0",
+    "pydantic-ai-slim[anthropic,duckduckgo,google,openai,web-fetch]==2.66.0",
     "redis==8.2.0",
     "secure==2.0.2",
     "openai==3.60.0",
